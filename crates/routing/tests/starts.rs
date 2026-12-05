@@ -204,24 +204,59 @@ fn starts_for_rack_gives_access_node_of_rack_with_only_valid_to() {
     assert_eq!(starts, Ok(vec!["f2-display".to_owned()]));
 }
 
-/// Checks that the code must match exactly in case: "k01" is not `K01`.
+/// Checks that the code is compared ASCII case-insensitively: "k01" finds
+/// `K01`.
 #[test]
-fn starts_for_rack_rejects_code_in_other_case() {
+fn starts_for_rack_finds_code_in_other_case() {
     let snapshot = test_building();
 
     let starts = starts(&snapshot, "floor-3", "k01", at());
 
-    assert_eq!(starts, Err(unknown_rack("floor-3", "k01")));
+    assert_eq!(starts, Ok(vec!["f3-k-near".to_owned()]));
 }
 
-/// Checks that the code is not trimmed: " K01 " is not `K01`.
+/// Checks that whitespace around the code is removed: " K01 " finds `K01`.
 #[test]
-fn starts_for_rack_rejects_code_with_surrounding_spaces() {
+fn starts_for_rack_finds_code_with_surrounding_spaces() {
     let snapshot = test_building();
 
     let starts = starts(&snapshot, "floor-3", " K01 ", at());
 
-    assert_eq!(starts, Err(unknown_rack("floor-3", " K01 ")));
+    assert_eq!(starts, Ok(vec!["f3-k-near".to_owned()]));
+}
+
+/// Checks that whitespace inside the code is removed too, also together
+/// with another case: "K 01" and "k 0 1" both find `K01`.
+#[test]
+fn starts_for_rack_finds_code_with_inner_spaces() {
+    let snapshot = test_building();
+
+    let starts: Vec<_> = ["K 01", "k 0 1"]
+        .into_iter()
+        .map(|code| starts(&snapshot, "floor-3", code, at()))
+        .collect();
+
+    assert_eq!(
+        starts,
+        [
+            Ok(vec!["f3-k-near".to_owned()]),
+            Ok(vec!["f3-k-near".to_owned()])
+        ]
+    );
+}
+
+/// Checks that only ASCII letters fold, as with SQLite `NOCASE`: with
+/// display case `D01` renamed to "é01", "É01" gives
+/// `StartError::UnknownRack` with the code as typed.
+#[test]
+fn starts_for_rack_rejects_code_with_non_ascii_letter_in_other_case() {
+    let mut snapshot = test_building();
+    display_mut(&mut snapshot).code = "é01".to_owned();
+    snapshot.validate().unwrap();
+
+    let starts = starts(&snapshot, "floor-2", "É01", at());
+
+    assert_eq!(starts, Err(unknown_rack("floor-2", "É01")));
 }
 
 /// Checks that a rack without access nodes gives no start nodes rather than

@@ -511,6 +511,58 @@ mod tests {
         assert!(is_constraint_violation(&result));
     }
 
+    /// Adds a rack with the given code on a level.
+    ///
+    /// # Arguments
+    ///
+    /// * `pool` - The database.
+    /// * `level_id` - The level of the rack.
+    /// * `code` - The rack code.
+    ///
+    /// # Errors
+    ///
+    /// * [`sqlx::Error::Database`] if the schema rejects the rack.
+    async fn insert_rack(pool: &SqlitePool, level_id: i64, code: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO rack (level_id, code, kind, x, y, width_m, depth_m) \
+             VALUES (?, ?, 'rack', 0, 0, 1, 0.3)",
+        )
+        .bind(level_id)
+        .bind(code)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Checks that two racks on one level cannot have codes that differ only
+    /// in ASCII case, so a code typed in any case finds one rack.
+    #[tokio::test]
+    async fn rack_rejects_code_on_level_in_other_case() {
+        let pool = memory_database().await;
+        let level_id = insert_building(&pool, &[0.0]).await;
+        insert_rack(&pool, level_id, "K01").await.unwrap();
+
+        let result = insert_rack(&pool, level_id, "k01").await;
+
+        assert!(is_constraint_violation(&result));
+    }
+
+    /// Checks that a rack code with whitespace, inside or around it, is
+    /// rejected, so a typed code without whitespace finds the rack.
+    #[tokio::test]
+    async fn rack_rejects_code_with_whitespace() {
+        let pool = memory_database().await;
+        let level_id = insert_building(&pool, &[0.0]).await;
+        let mut results = Vec::new();
+
+        for code in ["K 01", " K01", "K01 ", "K\t01"] {
+            let result = insert_rack(&pool, level_id, code).await;
+            results.push(is_constraint_violation(&result));
+        }
+
+        assert_eq!(results, [true, true, true, true]);
+    }
+
     /// Checks that stairs without steps are rejected, so they are never step-free.
     #[tokio::test]
     async fn edge_rejects_stairs_without_steps() {

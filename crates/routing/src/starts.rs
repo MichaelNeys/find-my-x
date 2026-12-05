@@ -27,8 +27,12 @@ pub enum StartError {
 /// A rack is active when `valid_from <= at < valid_to`; a missing bound is
 /// open on that side, and a rack with neither bound is permanent and always
 /// active. An ordinary rack has one access node; a table or display has one
-/// per free side. `code` must equal the rack's code exactly: case-sensitive
-/// and without trimming (the PWA normalises what the visitor types).
+/// per free side. All ASCII whitespace is removed from `code`, around it and
+/// in between, and the rest is compared with the rack's code ASCII
+/// case-insensitively: only `a`-`z` and `A`-`Z` fold, as with SQLite
+/// `NOCASE`. So " k 01 " finds `K01`, but "É01" does not find "é01". This
+/// finds at most one rack, because a stored rack code contains no whitespace
+/// and is unique per level regardless of ASCII case.
 ///
 /// # Arguments
 ///
@@ -44,10 +48,10 @@ pub enum StartError {
 ///
 /// # Errors
 ///
-/// * [`StartError::UnknownRack`] with `level` and `code` when no rack on
-///   `level` has exactly `code` (also when `level` is not in the snapshot,
-///   or when `code` only differs in case or surrounding spaces), or when
-///   that rack is outside its time window at `at`.
+/// * [`StartError::UnknownRack`] with `level` and `code` as typed when no
+///   rack on `level` matches `code` after removing whitespace and folding
+///   ASCII case (also when `level` is not in the snapshot), or when that
+///   rack is outside its time window at `at`.
 ///
 /// # Panics
 ///

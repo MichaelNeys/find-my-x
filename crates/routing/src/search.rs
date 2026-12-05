@@ -5,22 +5,13 @@ use std::collections::BinaryHeap;
 
 use core_types::{Point, RouteProfile};
 
+use crate::closures::ActiveClosures;
 use crate::cost::{edge_cost_s, ride_cost_s, walking_time_s};
-use crate::filter::{is_closed, is_excluded};
+use crate::filter::{EdgeRules, Exclusions, blocking_edges};
 use crate::graph::{Graph, Hop, Via};
 use crate::route::Route;
 use crate::route_request::RouteRequest;
 use crate::route_result::RouteResult;
-
-/// Whether a search follows the route profile's exclusions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Exclusions {
-    /// Edges the profile excludes are not used.
-    Apply,
-    /// Edges the profile excludes are used, for the fallback route; closed
-    /// edges are still never used.
-    Ignore,
-}
 
 /// A route found by the search, with the numbers of its edges.
 #[derive(Debug, Clone)]
@@ -157,11 +148,11 @@ impl Search {
 /// never used. Edges listed by a closure of `request.closures` that is
 /// active at `request.at` (`valid_from <= at < valid_to`) are skipped; a
 /// closure's polygon and level play no part, and an edge it lists that is
-/// not in `graph` is ignored while its other edges still apply. The profile excludes `step` edges unless
-/// `allow_steps`, `stairs` edges unless `allow_stairs`, edges of any kind
-/// whose `slope_pct` is above `max_slope_pct` and edges whose `width_m` is
-/// below `min_width_m`; a slope or width exactly at the threshold is
-/// allowed. An elevator ride is excluded when one of the elevator edges it
+/// not in `graph` is ignored while its other edges still apply. The profile
+/// excludes `step` edges unless `allow_steps`, `stairs` edges unless
+/// `allow_stairs`, edges of any kind whose `slope_pct` is above
+/// `max_slope_pct` and edges whose `width_m` is below `min_width_m`; a slope
+/// or width exactly at the threshold is allowed. An elevator ride is excluded when one of the elevator edges it
 /// passes is closed, under an active closure or excluded.
 ///
 /// A start or goal key that is not a node of `graph` is skipped; the other
@@ -216,23 +207,33 @@ pub fn find_route(graph: &Graph, request: &RouteRequest) -> RouteResult {
         .iter()
         .filter_map(|key| graph.node_number(key))
         .collect();
-    let profile = request.profile;
-    if let Some(found) = cheapest_route(graph, &starts, &goals, profile, Exclusions::Apply) {
+    let active = ActiveClosures::new(graph, request.closures, request.at);
+    let mut rules = EdgeRules {
+        profile: request.profile,
+        exclusions: Exclusions::Apply,
+        closures: Some(&active),
+    };
+    if let Some(found) = cheapest_route(graph, &starts, &goals, &rules) {
         return RouteResult::Found(found.route);
     }
-    let Some(fallback) = cheapest_route(graph, &starts, &goals, profile, Exclusions::Ignore) else {
-        return RouteResult::Unreachable;
-    };
-    let mut blocking = Vec::new();
-    for &number in &fallback.edge_numbers {
-        let edge = &graph.edge(number).edge;
-        if is_excluded(edge, profile) && !blocking.contains(&edge.key) {
-            blocking.push(edge.key.clone());
-        }
+    rules.exclusions = Exclusions::Ignore;
+    if let Some(fallback) = cheapest_route(graph, &starts, &goals, &rules) {
+        return RouteResult::Blocked {
+            blocking: blocking_edges(graph, request.profile, &fallback.edge_numbers),
+            fallback: fallback.route,
+        };
     }
-    RouteResult::Blocked {
-        fallback: fallback.route,
-        blocking,
+    // Without an active closure, the closure fallback would be the profile
+    // fallback again, which found nothing.
+    if active.is_empty() {
+        return RouteResult::Unreachable;
+    }
+    rules.closures = None;
+    match cheapest_route(graph, &starts, &goals, &rules) {
+        Some(through) => RouteResult::Closed {
+            closures: active.on_route(graph, &through.edge_numbers),
+        },
+        None => RouteResult::Unreachable,
     }
 }
 
@@ -248,15 +249,14 @@ pub fn find_route(graph: &Graph, request: &RouteRequest) -> RouteResult {
 /// * `graph` - The walking graph.
 /// * `starts` - The numbers of the start nodes.
 /// * `goals` - The numbers of the goal nodes.
-/// * `profile` - The route profile that weights edges, and excludes them
-///   unless `exclusions` is [`Exclusions::Ignore`].
-/// * `exclusions` - Whether the profile's exclusions apply.
+/// * `rules` - The route profile that weights edges, and which edges the
+///   search may use.
 ///
 /// # Returns
 ///
-/// The cheapest route from a start to a goal that uses no closed edge, and
-/// no edge the profile excludes when `exclusions` is [`Exclusions::Apply`];
-/// `None` when there is none, also when `starts` or `goals` is empty.
+/// The cheapest route from a start to a goal that only uses edges `rules`
+/// allows; `None` when there is none, also when `starts` or `goals` is
+/// empty.
 ///
 /// # Panics
 ///
@@ -265,9 +265,9 @@ fn cheapest_route(
     graph: &Graph,
     starts: &[usize],
     goals: &[usize],
-    profile: &RouteProfile,
-    exclusions: Exclusions,
+    rules: &EdgeRules,
 ) -> Option<FoundRoute> {
+    let profile = rules.profile;
     let goal_positions: Vec<Point> = goals
         .iter()
         .map(|&goal| graph.node(goal).position)
@@ -289,7 +289,7 @@ fn cheapest_route(
             return Some(build_route(graph, &search.came_from, node, cost_s));
         }
         for hop in graph.hops_from(node) {
-            let Some(hop_cost_s) = hop_cost_s(graph, hop, profile, exclusions) else {
+            let Some(hop_cost_s) = hop_cost_s(graph, hop, rules) else {
                 continue;
             };
             search.reach(
@@ -327,16 +327,14 @@ fn nearest_goal_time_s(position: Point, goal_positions: &[Point], profile: &Rout
 
 /// Returns the cost of a hop, if the search may take it.
 ///
-/// An edge may be taken when it is not closed and, when the exclusions apply,
-/// the profile does not exclude it; an elevator ride when that holds for
-/// every edge it passes.
+/// An edge may be taken when `rules` allow it; an elevator ride when they
+/// allow every edge it passes.
 ///
 /// # Arguments
 ///
 /// * `graph` - The walking graph that holds the hop.
 /// * `hop` - The hop.
-/// * `profile` - The route profile.
-/// * `exclusions` - Whether the profile's exclusions apply.
+/// * `rules` - The route profile, for the cost, and which edges are allowed.
 ///
 /// # Returns
 ///
@@ -345,16 +343,9 @@ fn nearest_goal_time_s(position: Point, goal_positions: &[Point], profile: &Rout
 /// # Panics
 ///
 /// Panics if `hop` is not a hop of `graph`.
-fn hop_cost_s(
-    graph: &Graph,
-    hop: &Hop,
-    profile: &RouteProfile,
-    exclusions: Exclusions,
-) -> Option<f64> {
-    let is_usable = |edge: usize| {
-        let edge = &graph.edge(edge).edge;
-        !is_closed(edge) && (exclusions == Exclusions::Ignore || !is_excluded(edge, profile))
-    };
+fn hop_cost_s(graph: &Graph, hop: &Hop, rules: &EdgeRules) -> Option<f64> {
+    let profile = rules.profile;
+    let is_usable = |edge: usize| rules.allows(graph, edge);
     match hop.via {
         Via::Edge(edge) => is_usable(edge).then(|| edge_cost_s(graph, graph.edge(edge), profile)),
         Via::Ride { ride, .. } => {

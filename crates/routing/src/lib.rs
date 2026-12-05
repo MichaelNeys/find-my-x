@@ -13,6 +13,7 @@
 #![warn(clippy::unwrap_used)]
 #![deny(unsafe_code)]
 
+mod closures;
 mod cost;
 mod filter;
 mod goals;

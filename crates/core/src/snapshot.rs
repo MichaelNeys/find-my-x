@@ -177,8 +177,9 @@ impl Snapshot {
     /// * [`SnapshotError::DuplicateName`] if two QR codes or route profiles
     ///   have one name.
     /// * [`SnapshotError::DuplicateOrdinal`] if two levels have one ordinal.
-    /// * [`SnapshotError::DuplicateCode`] if two racks or aisles on one level
-    ///   have one code.
+    /// * [`SnapshotError::DuplicateCode`] if two aisles on one level have one
+    ///   code, or two racks on one level have codes that differ at most in
+    ///   ASCII case.
     /// * [`SnapshotError::UnknownReference`] if a reference points to nothing.
     /// * [`SnapshotError::InvalidRow`] if one object breaks a rule of the schema.
     pub fn validate(&self) -> Result<(), SnapshotError> {
@@ -236,21 +237,26 @@ impl Snapshot {
 
     /// Checks that rack codes and aisle codes are unique per level.
     ///
+    /// Rack codes are compared ignoring ASCII case, like the case-insensitive
+    /// unique index in the schema (`COLLATE NOCASE`), so a code typed in any
+    /// case finds one rack (`docs/routing.md`, "Start and destination").
+    ///
     /// # Errors
     ///
-    /// * [`SnapshotError::DuplicateCode`] for the first code used twice.
+    /// * [`SnapshotError::DuplicateCode`] for the first code used twice, with
+    ///   the code as the later object holds it.
     fn check_unique_codes(&self) -> Result<(), SnapshotError> {
         let aisle_codes = self
             .aisles
             .iter()
-            .map(|aisle| ("aisle", &aisle.level, &aisle.code));
-        let rack_codes = self
-            .racks
-            .iter()
-            .map(|rack| ("rack", &rack.level, &rack.code));
+            .map(|aisle| ("aisle", &aisle.level, aisle.code.clone(), &aisle.code));
+        let rack_codes = self.racks.iter().map(|rack| {
+            let folded = rack.code.to_ascii_lowercase();
+            ("rack", &rack.level, folded, &rack.code)
+        });
         let mut seen = HashSet::new();
-        for (kind, level, code) in aisle_codes.chain(rack_codes) {
-            if !seen.insert((kind, level, code)) {
+        for (kind, level, compared, code) in aisle_codes.chain(rack_codes) {
+            if !seen.insert((kind, level, compared)) {
                 return Err(SnapshotError::DuplicateCode {
                     kind,
                     level: level.to_string(),

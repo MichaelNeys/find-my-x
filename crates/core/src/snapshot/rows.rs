@@ -64,6 +64,11 @@ impl Snapshot {
                 owner,
                 "a time window ends after it starts",
             )?;
+            rule(
+                !rack.code.chars().any(is_code_whitespace),
+                owner,
+                "a rack code contains no whitespace",
+            )?;
         }
         Ok(())
     }
@@ -247,6 +252,23 @@ fn is_ordered(from: Option<Timestamp>, to: Option<Timestamp>) -> bool {
         (Some(from), Some(to)) => to > from,
         _ => true,
     }
+}
+
+/// Returns whether a character is whitespace that a rack code may not hold.
+///
+/// The set is the ASCII whitespace the schema's `CHECK` rejects: space, tab,
+/// line feed, carriage return, form feed and vertical tab.
+/// [`char::is_ascii_whitespace`] leaves out the vertical tab.
+///
+/// # Arguments
+///
+/// * `c` - The character.
+///
+/// # Returns
+///
+/// `true` when `c` is one of those characters.
+fn is_code_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C' | '\x0B')
 }
 
 /// Turns a rule that does not hold into an error.

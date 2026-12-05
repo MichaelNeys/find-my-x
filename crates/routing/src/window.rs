@@ -30,3 +30,18 @@ pub(crate) fn is_active(
     let has_ended = valid_to.is_some_and(|valid_to| valid_to <= at);
     has_started && !has_ended
 }
+
+/// Returns whether a time window makes its placement or rack temporary.
+///
+/// # Arguments
+///
+/// * `valid_from` - The first moment of the window, if any.
+/// * `valid_to` - The first moment after the window, if any.
+///
+/// # Returns
+///
+/// `true` when the window has at least one bound; `false` for a permanent
+/// one.
+pub(crate) fn is_temporary(valid_from: Option<Timestamp>, valid_to: Option<Timestamp>) -> bool {
+    valid_from.is_some() || valid_to.is_some()
+}

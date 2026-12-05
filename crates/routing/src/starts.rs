@@ -66,10 +66,11 @@ pub fn starts_for_rack(
     code: &str,
     at: Timestamp,
 ) -> Result<Vec<Key<Node>>, StartError> {
+    let typed: String = code.chars().filter(|&c| !is_code_whitespace(c)).collect();
     let rack = snapshot
         .racks
         .iter()
-        .find(|rack| rack.level == level && rack.code == code)
+        .find(|rack| rack.level == level && rack.code.eq_ignore_ascii_case(&typed))
         .filter(|rack| is_active(rack.valid_from, rack.valid_to, at))
         .ok_or_else(|| StartError::UnknownRack {
             level,
@@ -86,4 +87,21 @@ pub fn starts_for_rack(
         }
     }
     Ok(starts)
+}
+
+/// Returns whether a character is whitespace that a typed rack code drops.
+///
+/// The set is the ASCII whitespace the schema keeps out of stored rack
+/// codes: space, tab, line feed, carriage return, form feed and vertical
+/// tab. [`char::is_ascii_whitespace`] leaves out the vertical tab.
+///
+/// # Arguments
+///
+/// * `c` - The character.
+///
+/// # Returns
+///
+/// `true` when `c` is one of those characters.
+fn is_code_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C' | '\x0B')
 }

@@ -60,7 +60,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 | Table | Key fields | Purpose |
 | --- | --- | --- |
 | `aisle` | id, level_id, code ("K"), width_m | Aisle with racks on one or both sides; the letter in every rack code along it; basis for the aisle generator |
-| `rack` | id, level_id, aisle_id?, code ("K01"), kind, group_id?, x, y, width_m, depth_m, rotation_deg, valid_from?, valid_to? | Shape, position and kind; `UNIQUE(level_id, code)` so floor + rack code identifies one rack; `aisle_id` is the aisle the rack is reached from, empty for standalone tables and displays; `group_id` links two back-to-back racks (in neighbouring aisles); time window for temporary displays |
+| `rack` | id, level_id, aisle_id?, code ("K01"), kind, group_id?, x, y, width_m, depth_m, rotation_deg, valid_from?, valid_to? | Shape, position and kind; the code never contains whitespace and is unique per level regardless of case, so floor + rack code identifies one rack; `aisle_id` is the aisle the rack is reached from, empty for standalone tables and displays; `group_id` links two back-to-back racks (in neighbouring aisles); time window for temporary displays |
 | `rack_access` | id, rack_id, node_id, label? | Access points: where you stand in front of the rack; exactly one for an ordinary rack, one per free side (2–4) for a table or display |
 
 `rack.kind` is one of: `rack`, `head_rack`, `table`, `display_case`.
@@ -114,7 +114,7 @@ The schema itself rejects data that would make a route wrong, so neither the edi
 | Rule | Constraint |
 | --- | --- |
 | A building has each floor only once | `UNIQUE(building_id, ordinal)` on `level` |
-| Floor + rack code identifies one rack | `UNIQUE(level_id, code)` on `rack` |
+| Floor + rack code identifies one rack, whatever the case or whitespace a visitor types | A case-insensitive unique index on `rack (level_id, code)`, so `K01` and `k01` cannot both exist on one level; a `CHECK` rejects a `code` that contains whitespace. Case means ASCII case (`COLLATE NOCASE`) and whitespace ASCII whitespace, as in the router; a stored code keeps the case it was entered in |
 | Stairs are never step-free, so never wheelchair accessible | `step` and `stairs` edges have `step_count > 0`; every other kind has `step_count = 0` |
 | The A\* heuristic never overestimates | `cost_factor >= 1` |
 | A door edge says what kind of door it is | `door_type` is set exactly on `door` edges |

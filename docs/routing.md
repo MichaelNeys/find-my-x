@@ -8,7 +8,7 @@ The router lives in the `routing` crate and runs both on the server and in the b
 
 - **Start** = one of:
   - the node behind the scanned QR code;
-  - **manual entry**: the visitor picks the floor and types the code of the rack they are standing at (e.g. "Floor 2, K01"), useful when the camera does not work or a QR code is missing or damaged. The start is then that rack's access node (`starts_for_rack`): racks always stand back to back (or against a wall), so an ordinary rack has exactly one access point, in the aisle its code refers to. A code that matches no rack on that floor, or a temporary rack outside its [time window](#closures-and-temporary-obstacles), is an error (`StartError::UnknownRack`), never a panic, so the visitor can be asked to check the code.
+  - **manual entry**: the visitor picks the floor and types the code of the rack they are standing at (e.g. "Floor 2, K01"), useful when the camera does not work or a QR code is missing or damaged. The start is then that rack's access node (`starts_for_rack`): racks always stand back to back (or against a wall), so an ordinary rack has exactly one access point, in the aisle its code refers to. A code that matches no rack on that floor, or a temporary rack outside its [time window](#closures-and-temporary-obstacles), is an error (`StartError::UnknownRack`), never a panic, so the visitor can be asked to check the code. The code must match exactly: case-sensitive, without trimming, because the database allows both `K01` and `k01` on one level; the PWA normalises what the visitor types. A rack without access nodes gives an empty start list (`Ok`, not an error), so `find_route` returns `Unreachable`; [publish validation](#validation-on-publish) is meant to catch such a rack.
 - **Destination** = item → its active placements → racks → those racks' `rack_access` nodes (`goals_for_item`):
   - A placement with a time window is temporary. While the item has an active temporary placement on an active rack, those temporary placements **replace** all its permanent placements. Otherwise (none active, or only on racks outside their window) the permanent placements apply.
   - A rack outside its own time window is never a goal, whatever its placements say.
@@ -85,7 +85,7 @@ The router tries up to three searches, in this order, all with the request's own
 
 1. **Normal search:** the profile's exclusions and the active closures apply. A path gives `Found`.
 2. **Profile fallback:** the profile's exclusions are ignored; active closures still apply. A path gives `Blocked`, with the edges on the fallback that the profile excludes, listed in walking order. Show them: *"No wheelchair-accessible route: stairs between floor 3 and 3.5"*. Highlight that spot on the map and offer a button to alert staff.
-3. **Closure fallback:** both the profile's exclusions and the active closures are ignored. A path gives `Closed`, with the active closures whose edges that path passes, in walking order, each listed once. `Closed` gives the reason (*"Closed for works until 18:00"*), not a route through the closed area. Without active closures this search equals the profile fallback and is skipped.
+3. **Closure fallback:** both the profile's exclusions and the active closures are ignored. A path gives `Closed`, with the active closures whose edges that path passes, in walking order, each listed once; closures that first appear on the same edge follow the order of the request's `closures`. `Closed` gives the reason (*"Closed for works until 18:00"*), not a route through the closed area. Without active closures this search equals the profile fallback and is skipped.
 
 When none of them finds a path, the result is `Unreachable`.
 
@@ -93,7 +93,7 @@ When none of them finds a path, the result is `Unreachable`.
 
 **Time windows are half-open.** A closure, placement or rack is active at `at` when `valid_from <= at < valid_to`: from `valid_from` on, up to but not including `valid_to`. A placement or rack may have only one bound; the missing side is then open: only `valid_from` means active from then on, only `valid_to` means active until then. A placement or rack with at least one bound is temporary (and for a placement, the replace rule under [start and destination](#start-and-destination) applies); one with neither bound is permanent and always active. `at` is UTC and is passed by the caller; `routing` never reads the clock ([data model](data-model.md#time)).
 
-**Closures come with the request.** An edge drops out if `status = closed` or if a closure that is active at `at` lists it. The caller passes the closures in `RouteRequest.closures`; the router keeps the ones active at `at`. Closures change without a publish ([changes](changes-and-scaling.md)), so they are not part of the `Graph`: nothing is redrawn or rebuilt.
+**Closures come with the request.** An edge drops out if `status = closed` or if a closure that is active at `at` lists it. The caller passes the closures in `RouteRequest.closures`; the router keeps the ones active at `at`. Closures change without a publish ([changes](changes-and-scaling.md)), so they are not part of the `Graph`: nothing is redrawn or rebuilt. An edge in a closure that the graph does not know is skipped; the closure's other edges still apply. The closure's level plays no part in the router (publish checks that its edges are on that level).
 
 **A closure with only a polygon blocks nothing yet.** The router only looks at a closure's edges, never at its polygon. The edges an exhibition polygon intersects are flagged as the closure's edges when it is published (phase 6); until then such a closure blocks no edge.
 
@@ -149,7 +149,7 @@ pub struct Route {
 pub enum RouteResult {
     Found(Route),
     Blocked { fallback: Route, blocking: Vec<Key<Edge>> },
-    Closed { closures: Vec<Key<Closure>> },  // active closures on the path that ignores them, walking order, each once
+    Closed { closures: Vec<Key<Closure>> },  // active closures on the path that ignores them, walking order, each once; ties on one edge in request order
     Unreachable,
 }
 
@@ -164,7 +164,7 @@ pub enum StartError {
 }
 ```
 
-A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. Closures, `Closed`, `goals_for_item` and `starts_for_rack` come with issue #12, directions with issue #13.
+A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. `starts_for_rack` matches `code` exactly (case-sensitive, no trimming) and gives `Ok` with an empty list for a rack without access nodes. Closures, `Closed`, `goals_for_item` and `starts_for_rack` come with issue #12, directions with issue #13.
 
 ## Testing
 

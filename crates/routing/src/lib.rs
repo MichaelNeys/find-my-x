@@ -22,6 +22,7 @@ mod route_request;
 mod route_result;
 mod search;
 mod starts;
+mod window;
 
 pub use goals::goals_for_item;
 pub use graph::{Graph, GraphError};

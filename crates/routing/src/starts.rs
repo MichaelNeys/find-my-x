@@ -6,6 +6,8 @@
 
 use core_types::{Key, Level, Node, Snapshot, Timestamp};
 
+use crate::window::is_active;
+
 /// Why a manual entry gives no start nodes.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StartError {
@@ -60,6 +62,24 @@ pub fn starts_for_rack(
     code: &str,
     at: Timestamp,
 ) -> Result<Vec<Key<Node>>, StartError> {
-    let _ = (snapshot, level, code, at);
-    todo!("implemented by the implementer agent")
+    let rack = snapshot
+        .racks
+        .iter()
+        .find(|rack| rack.level == level && rack.code == code)
+        .filter(|rack| is_active(rack.valid_from, rack.valid_to, at))
+        .ok_or_else(|| StartError::UnknownRack {
+            level,
+            code: code.to_owned(),
+        })?;
+    let mut starts: Vec<Key<Node>> = Vec::new();
+    for access in snapshot
+        .rack_accesses
+        .iter()
+        .filter(|access| access.rack == rack.key)
+    {
+        if !starts.contains(&access.node) {
+            starts.push(access.node.clone());
+        }
+    }
+    Ok(starts)
 }

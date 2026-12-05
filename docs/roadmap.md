@@ -83,6 +83,7 @@ Build the router on test data first, then the editor: that shows early whether t
 | Language? | English for documentation, code and UI. Multiple UI languages are an optional extension (phase 8). |
 | Admissible heuristic across floors? | No height term: $h(n) = \min_g d_{xy}(n, g) / v_{max}$, and stairs and elevators cost at least their walking time. `length_m` stays planar, also for cross-level ramps. See [routing](routing.md#heuristic-across-floors) and [ADR 0008](adr/0008-router-cost-model.md). |
 | Elevator, stairs and door costs? | Vertical cost from the height difference (`time_per_m_s`, replacing `level_time_s`); an elevator's wait and penalty paid once per ride; door penalties `door_penalty_s` and `manual_door_penalty_s` in `route_profile`. See [routing](routing.md#cost-function) and [ADR 0008](adr/0008-router-cost-model.md). |
+| Time in the router? | Half-open time windows; closures passed with each route request, not stored in the graph; a new result `Closed` when only a route through active closures exists; active temporary placements replace the permanent ones; a temporary table does not narrow edges in the router (the editor warns, phase 5). See [routing](routing.md#closures-and-temporary-obstacles) and [ADR 0009](adr/0009-time-in-the-router.md). |
 
 ## Open questions
 

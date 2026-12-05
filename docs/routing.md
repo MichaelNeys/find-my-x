@@ -2,16 +2,19 @@
 
 A\* works for this, across multiple floors too, as long as the heuristic never overestimates the true cost. With a few thousand nodes even Dijkstra finishes in under a millisecond; A\* is mostly a matter of tidiness, not necessity.
 
-The router lives in the `routing` crate and runs both on the server and in the browser (WebAssembly). It takes a graph, a profile and the active closures, and returns a node sequence with directions. Closures come with #12 and directions with #13; what the crate offers now is in the [crate interface](#crate-interface).
+The router lives in the `routing` crate and runs both on the server and in the browser (WebAssembly). It takes a graph, a profile, the closures and the moment `at` the route is walked, and returns a node sequence with directions. Closures and temporary placements come with #12 and directions with #13; the [crate interface](#crate-interface) describes the target API.
 
 ## Start and destination
 
 - **Start** = one of:
   - the node behind the scanned QR code;
-  - **manual entry**: the visitor picks the floor and types the code of the rack they are standing at (e.g. "Floor 2, K01"), useful when the camera does not work or a QR code is missing or damaged. The start is then that rack's access node: racks always stand back to back (or against a wall), so an ordinary rack has exactly one access point, in the aisle its code refers to.
-- **Destination** = item → `placement` (the temporary one if active, otherwise the permanent one) → rack → that rack's `rack_access` nodes.
+  - **manual entry**: the visitor picks the floor and types the code of the rack they are standing at (e.g. "Floor 2, K01"), useful when the camera does not work or a QR code is missing or damaged. The start is then that rack's access node (`starts_for_rack`): racks always stand back to back (or against a wall), so an ordinary rack has exactly one access point, in the aisle its code refers to. A code that matches no rack on that floor, or a temporary rack outside its [time window](#closures-and-temporary-obstacles), is an error (`StartError::UnknownRack`), never a panic, so the visitor can be asked to check the code.
+- **Destination** = item → its active placements → racks → those racks' `rack_access` nodes (`goals_for_item`):
+  - A placement with a time window is temporary. While the item has an active temporary placement on an active rack, those temporary placements **replace** all its permanent placements. Otherwise (none active, or only on racks outside their window) the permanent placements apply.
+  - A rack outside its own time window is never a goal, whatever its placements say.
+  - If an item has copies in several racks, all their access points join one goal set.
 
-A\* searches towards all those goal nodes at once; the nearest access point wins. If an item has copies in different racks, all their access points join the same goal set.
+A\* searches towards all those goal nodes at once; the nearest access point wins.
 
 A start or goal node that is not in the graph is skipped. The result is `Unreachable` only when none of the start nodes or none of the goal nodes is known.
 
@@ -78,11 +81,23 @@ Door penalties in the demo profiles (`door_penalty_s` / `manual_door_penalty_s`)
 
 ### When no accessible route exists
 
-Compute a fallback route with the request's own profile, its exclusions ignored: the same walking speed and penalties, while closed edges and active closures still apply. The result is `Blocked`, with the edges on the fallback that the profile excludes, listed in walking order. Show them: *"No wheelchair-accessible route: stairs between floor 3 and 3.5"*. Highlight that spot on the map and offer a button to alert staff. When even the fallback finds no path, the result is `Unreachable`.
+The router tries up to three searches, in this order, all with the request's own walking speed and penalties. Edges with `status = closed` never count.
+
+1. **Normal search:** the profile's exclusions and the active closures apply. A path gives `Found`.
+2. **Profile fallback:** the profile's exclusions are ignored; active closures still apply. A path gives `Blocked`, with the edges on the fallback that the profile excludes, listed in walking order. Show them: *"No wheelchair-accessible route: stairs between floor 3 and 3.5"*. Highlight that spot on the map and offer a button to alert staff.
+3. **Closure fallback:** both the profile's exclusions and the active closures are ignored. A path gives `Closed`, with the active closures whose edges that path passes, in walking order, each listed once. `Closed` gives the reason (*"Closed for works until 18:00"*), not a route through the closed area. Without active closures this search equals the profile fallback and is skipped.
+
+When none of them finds a path, the result is `Unreachable`.
 
 ## Closures and temporary obstacles
 
-An edge drops out if `status = closed` or if an active `closure` (within `valid_from`–`valid_to`) touches it. If an exhibition polygon intersects an edge, that edge is flagged when the closure is published. Nothing is redrawn or rebuilt. A temporary table reduces the effective width of the edges it touches (see [data model](data-model.md#racks-head-racks-and-tables)).
+**Time windows are half-open.** A closure, placement or rack is active at `at` when `valid_from <= at < valid_to`: from `valid_from` on, up to but not including `valid_to`. A placement or rack may have only one bound; the missing side is then open: only `valid_from` means active from then on, only `valid_to` means active until then. A placement or rack with at least one bound is temporary (and for a placement, the replace rule under [start and destination](#start-and-destination) applies); one with neither bound is permanent and always active. `at` is UTC and is passed by the caller; `routing` never reads the clock ([data model](data-model.md#time)).
+
+**Closures come with the request.** An edge drops out if `status = closed` or if a closure that is active at `at` lists it. The caller passes the closures in `RouteRequest.closures`; the router keeps the ones active at `at`. Closures change without a publish ([changes](changes-and-scaling.md)), so they are not part of the `Graph`: nothing is redrawn or rebuilt.
+
+**A closure with only a polygon blocks nothing yet.** The router only looks at a closure's edges, never at its polygon. The edges an exhibition polygon intersects are flagged as the closure's edges when it is published (phase 6); until then such a closure blocks no edge.
+
+**A temporary table does not change edge widths in the router.** The router uses each edge's stored `width_m`. The width a table leaves free is the editor's concern (phase 5): it warns before the table goes live when less than the minimum width remains ([data model](data-model.md#racks-head-racks-and-tables)). While it is active, a table is a start and a goal like any other rack.
 
 ## From node sequence to directions
 
@@ -121,7 +136,8 @@ pub struct RouteRequest<'a> {
     pub starts: &'a [Key<Node>],   // usually one node; several only for a table with multiple access points
     pub goals: &'a [Key<Node>],
     pub profile: &'a RouteProfile,
-    pub at: Timestamp,
+    pub closures: &'a [Closure],   // core's type; the router uses the ones active at `at`
+    pub at: Timestamp,             // UTC, passed by the caller
 }
 
 pub struct Route {
@@ -133,13 +149,22 @@ pub struct Route {
 pub enum RouteResult {
     Found(Route),
     Blocked { fallback: Route, blocking: Vec<Key<Edge>> },
+    Closed { closures: Vec<Key<Closure>> },  // active closures on the path that ignores them, walking order, each once
     Unreachable,
 }
 
 pub fn find_route(graph: &Graph, request: &RouteRequest) -> RouteResult;
+
+pub fn goals_for_item(snapshot: &Snapshot, item: Key<Item>, at: Timestamp) -> Vec<Key<Node>>;
+pub fn starts_for_rack(snapshot: &Snapshot, level: Key<Level>, code: &str, at: Timestamp)
+    -> Result<Vec<Key<Node>>, StartError>;
+
+pub enum StartError {
+    UnknownRack { level: Key<Level>, code: String },  // no rack with this code on the level, or a temporary rack outside its window
+}
 ```
 
-A `Graph` is built once per snapshot and holds every edge; profiles (and later closures) filter edges at search time, so one graph serves every request. Closures are added to `RouteRequest` by issue #12, directions by issue #13.
+A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. Closures, `Closed`, `goals_for_item` and `starts_for_rack` come with issue #12, directions with issue #13.
 
 ## Testing
 
@@ -148,7 +173,8 @@ The router is built and tested first on a hand-made test building (phase 2). Min
 - a wheelchair route to 3.5 fails without an elevator stop or ramp, and succeeds with either;
 - a step in a corridor blocks the wheelchair profile; a parallel ramp lifts that;
 - with several access points, the nearest one wins;
-- an active closure reroutes the path; after `valid_to` it no longer does;
+- an active closure reroutes the path; from `valid_to` on it no longer does;
+- a route that only exists through an active closure gives `Closed` with that closure;
 - a temporary `placement` overrides the permanent one while it is active;
 - the heuristic never overestimates: a property test (`proptest`, a dev-dependency of `routing`) checks that the A\* cost equals the Dijkstra cost on generated graphs.
 

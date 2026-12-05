@@ -115,6 +115,8 @@ Full template:
 /// * [`RouteResult::Found`] with the cheapest route under the profile.
 /// * [`RouteResult::Blocked`] with a route that ignores the profile, and the
 ///   edges that block it, when only such a route exists.
+/// * [`RouteResult::Closed`] with the active closures in the way, when only a
+///   route through them exists.
 /// * [`RouteResult::Unreachable`] when no goal can be reached at all.
 ///
 /// # Panics

@@ -15,6 +15,8 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Access point | `rack_access` | Spot in the aisle where you stand in front of a rack; points to a node |
 | Item, book | `item` | What is being searched for: book, product, artwork |
 | Placement | `placement` | Where an item is, possibly temporarily |
+| Temporary placement | `placement` with `valid_from`/`valid_to` | A placement with a time window; while it and its rack are active, the item's temporary placements replace all its permanent ones |
+| Time window | `valid_from`, `valid_to` | When a closure, placement or rack is active: half-open, `valid_from <= at < valid_to`; a placement or rack may have only one bound, the missing side is then open; with at least one bound it is temporary, with neither it is permanent and always active |
 | Node | `node` | Point in the walking graph: junction, entrance, door, access point or connector node |
 | Connector node | `node` with `kind = connector` | A stop of a stairwell, elevator or ramp on one level; `connector_id` says which |
 | Edge | `edge` | Connection between two nodes with physical properties |
@@ -31,9 +33,12 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Door penalty | `route_profile.door_penalty_s`, `route_profile.manual_door_penalty_s` | Extra seconds a profile adds for passing an automatic or a manual door |
 | Graph | `Graph` | The router's in-memory walking graph of one building, built once from a snapshot; holds every edge, and profiles and closures filter edges per search |
 | Graph error | `GraphError` | Why a snapshot cannot become a graph: `UnknownNode`, `UnknownLevel` or `VerticalEdgeWithoutConnector` |
-| Route request | `RouteRequest` | One question to the router: start nodes, goal nodes, route profile and the moment `at` the route is walked |
+| Route request | `RouteRequest` | One question to the router: start nodes, goal nodes, route profile, closures and the moment `at` (UTC) the route is walked |
+| Goal nodes | `RouteRequest.goals`, from `goals_for_item` | The `rack_access` nodes of the active racks where an item is at `at`; copies in several racks share one goal set |
+| Start nodes | `RouteRequest.starts`, from `starts_for_rack` on manual entry | The QR node, or the access nodes of the rack whose floor and code the visitor typed |
+| Start error | `StartError` | Why a manual entry gives no start: `UnknownRack` when no active rack has that code on that floor |
 | Route | `Route` | A path the router found: `nodes` and `edges` in walking order, and its total cost `cost_s` in seconds |
-| Route result | `RouteResult` | Outcome of a search: `Found` with a route; `Blocked` when the profile allows no route, with a `fallback` route that ignores the profile's exclusions and the `blocking` edges on it; or `Unreachable` |
+| Route result | `RouteResult` | Outcome of a search: `Found` with a route; `Blocked` when the profile allows no route, with a `fallback` route that ignores the profile's exclusions and the `blocking` edges on it; `Closed` when only a route through active closures exists, with those `closures` and no route; or `Unreachable` |
 | Closure | `closure` | Temporarily unusable edges or zones (works, exhibition) |
 | Closed edge | `closure_edge` | One edge that a closure blocks |
 | Retired QR code | `qr_code` with `retired_at` | A code that was unassigned or whose node was deleted; kept, and never changed again, so it is never reused |

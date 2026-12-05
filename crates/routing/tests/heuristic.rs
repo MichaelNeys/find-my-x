@@ -498,6 +498,7 @@ fn route_case(case: &Case) -> RouteResult {
         starts: &case.starts,
         goals: &case.goals,
         profile: &case.profile,
+        closures: &[],
         at: at(),
     };
     find_route(&graph, &request)

@@ -1,6 +1,6 @@
 //! The outcome of a route search.
 
-use core_types::{Edge, Key};
+use core_types::{Closure, Edge, Key};
 
 use crate::route::Route;
 
@@ -16,14 +16,24 @@ pub enum RouteResult {
     Blocked {
         /// The cheapest route with the request's own profile, its
         /// exclusions ignored: the same walking speed and penalties, so
-        /// `cost_s` is what that profile would pay. Closed edges are still
+        /// `cost_s` is what that profile would pay. Edges with
+        /// `status = closed` and edges under an active closure are still
         /// never used.
         fallback: Route,
         /// The edges of `fallback` that the profile excludes, in walking
         /// order, each once.
         blocking: Vec<Key<Edge>>,
     },
-    /// No goal can be reached from any start, not even when the profile is
-    /// ignored.
+    /// Neither the profile nor its fallback finds a route, but one exists
+    /// when the active closures are ignored too. It gives the reason, not a
+    /// route: the visitor cannot walk through the closed area.
+    Closed {
+        /// The active closures whose edges the cheapest such route passes,
+        /// in walking order, each once; closures that first appear on the
+        /// same edge keep the order of the request.
+        closures: Vec<Key<Closure>>,
+    },
+    /// No goal can be reached from any start, not even when the profile and
+    /// the active closures are ignored; closed edges are never used.
     Unreachable,
 }

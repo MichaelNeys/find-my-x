@@ -1,0 +1,65 @@
+//! The start nodes of a manual entry: floor plus the code of a rack.
+//!
+//! See `docs/routing.md` ("Start and destination", "Closures and temporary
+//! obstacles"). A pure function on the snapshot, because temporary racks
+//! change without a publish.
+
+use core_types::{Key, Level, Node, Snapshot, Timestamp};
+
+/// Why a manual entry gives no start nodes.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StartError {
+    /// No rack on the level has this code, or the rack with this code is a
+    /// temporary rack outside its time window at the moment asked for.
+    #[error("no rack with code {code:?} on level {level}")]
+    UnknownRack {
+        /// The level the visitor picked.
+        level: Key<Level>,
+        /// The rack code the visitor typed, as typed.
+        code: String,
+    },
+}
+
+/// Returns the access nodes of the rack a visitor says they stand at.
+///
+/// A rack is active when `valid_from <= at < valid_to`; a missing bound is
+/// open on that side, and a rack with neither bound is permanent and always
+/// active. An ordinary rack has one access node; a table or display has one
+/// per free side. `code` must equal the rack's code exactly: case-sensitive
+/// and without trimming (the PWA normalises what the visitor types).
+///
+/// # Arguments
+///
+/// * `snapshot` - The building, with its racks and access points.
+/// * `level` - The level the visitor picked.
+/// * `code` - The rack code the visitor typed, such as `K01`.
+/// * `at` - The moment of the entry, in UTC.
+///
+/// # Returns
+///
+/// The `rack_access` nodes of the rack with `code` on `level`, each node
+/// once, in no particular order; empty when the rack has no access nodes.
+///
+/// # Errors
+///
+/// * [`StartError::UnknownRack`] with `level` and `code` when no rack on
+///   `level` has exactly `code` (also when `level` is not in the snapshot,
+///   or when `code` only differs in case or surrounding spaces), or when
+///   that rack is outside its time window at `at`.
+///
+/// # Panics
+///
+/// Never panics.
+///
+/// # Postconditions
+///
+/// * `snapshot` is not changed.
+pub fn starts_for_rack(
+    snapshot: &Snapshot,
+    level: Key<Level>,
+    code: &str,
+    at: Timestamp,
+) -> Result<Vec<Key<Node>>, StartError> {
+    let _ = (snapshot, level, code, at);
+    todo!("implemented by the implementer agent")
+}

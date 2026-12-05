@@ -154,12 +154,15 @@ impl Search {
 /// of the snapshot. Every start begins at cost 0 (multi-source); the search
 /// ends at the goal with the lowest total cost. A `one_way` edge is only
 /// followed from `from_node` to `to_node`. Edges with `status = closed` are
-/// never used. The profile excludes `step` edges unless `allow_steps`,
-/// `stairs` edges unless `allow_stairs`, edges of any kind whose `slope_pct`
-/// is above `max_slope_pct` and edges whose `width_m` is below
-/// `min_width_m`; a slope or width exactly at the threshold is allowed. An
-/// elevator ride is excluded when one of the elevator edges it passes is
-/// closed or excluded.
+/// never used. Edges listed by a closure of `request.closures` that is
+/// active at `request.at` (`valid_from <= at < valid_to`) are skipped; a
+/// closure's polygon and level play no part, and an edge it lists that is
+/// not in `graph` is ignored while its other edges still apply. The profile excludes `step` edges unless
+/// `allow_steps`, `stairs` edges unless `allow_stairs`, edges of any kind
+/// whose `slope_pct` is above `max_slope_pct` and edges whose `width_m` is
+/// below `min_width_m`; a slope or width exactly at the threshold is
+/// allowed. An elevator ride is excluded when one of the elevator edges it
+/// passes is closed, under an active closure or excluded.
 ///
 /// A start or goal key that is not a node of `graph` is skipped; the other
 /// starts and goals are searched as usual.
@@ -167,20 +170,26 @@ impl Search {
 /// # Arguments
 ///
 /// * `graph` - The walking graph of the building.
-/// * `request` - The start and goal nodes, the route profile and the moment
-///   the route is walked.
+/// * `request` - The start and goal nodes, the route profile, the closures
+///   and the moment the route is walked.
 ///
 /// # Returns
 ///
-/// * [`RouteResult::Found`] with the cheapest route the profile allows.
+/// * [`RouteResult::Found`] with the cheapest route the profile allows,
+///   avoiding active closures.
 /// * [`RouteResult::Blocked`] when only a route that the profile excludes
 ///   exists: the cheapest such route, costed with the walking speed and
 ///   penalties of `request.profile` and its exclusions ignored (closed edges
-///   still excluded), and the edges of it that the profile excludes, in
-///   walking order and each once.
+///   and active closures still apply), and the edges of it that the profile
+///   excludes, in walking order and each once.
+/// * [`RouteResult::Closed`] when only a route through an active closure
+///   exists: the active closures whose edges the cheapest route that ignores
+///   both the profile's exclusions and the active closures passes, in
+///   walking order and each once; closures that first appear on the same
+///   edge keep their order in `request.closures`.
 /// * [`RouteResult::Unreachable`] when no known goal can be reached from a
-///   known start, even with the exclusions ignored, and when none of the
-///   starts or none of the goals is a node of `graph`.
+///   known start, even with the exclusions and the active closures ignored,
+///   and when none of the starts or none of the goals is a node of `graph`.
 ///
 /// # Panics
 ///

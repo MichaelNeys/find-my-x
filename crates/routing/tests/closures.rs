@@ -471,9 +471,11 @@ fn find_route_gives_closed_when_route_needs_excluded_edge_and_closure() {
     assert_eq!(expect_closed(result), ["works"]);
 }
 
-/// Checks that the closure fallback never uses an edge with
-/// `status = closed`: with `a-b` closed and the detour under an active
-/// closure, the result is `Unreachable`.
+/// Checks that a closure plus edges with `status = closed` and no way round
+/// give `Unreachable`, not `Closed`: `a-b` and `c-b` have `status = closed`
+/// and `a-c` is under an active closure. The closure fallback ignores the
+/// closure but never uses an edge with `status = closed`, so it finds no
+/// path either.
 #[test]
 fn find_route_gives_unreachable_when_closed_edge_and_closure_block() {
     let snapshot = with_detour(
@@ -481,7 +483,10 @@ fn find_route_gives_unreachable_when_closed_edge_and_closure_block() {
             status: EdgeStatus::Closed,
             ..corridor("a-b", "a", "b")
         },
-        corridor("c-b", "c", "b"),
+        Edge {
+            status: EdgeStatus::Closed,
+            ..corridor("c-b", "c", "b")
+        },
     );
     let closures = [works("works", &["a-c"])];
 

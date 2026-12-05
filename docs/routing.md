@@ -2,7 +2,7 @@
 
 A\* works for this, across multiple floors too, as long as the heuristic never overestimates the true cost. With a few thousand nodes even Dijkstra finishes in under a millisecond; A\* is mostly a matter of tidiness, not necessity.
 
-The router lives in the `routing` crate and runs both on the server and in the browser (WebAssembly). It takes a graph, a profile, the closures and the moment `at` the route is walked, and returns a node sequence with directions. Closures and temporary placements come with #12 and directions with #13; the [crate interface](#crate-interface) describes the target API.
+The router lives in the `routing` crate and runs both on the server and in the browser (WebAssembly). It takes a graph, a profile, the closures and the moment `at` the route is walked, and returns a node sequence; temporary placements and racks decide the start and goal nodes. Directions come with #13; the [crate interface](#crate-interface) describes the current API.
 
 ## Start and destination
 
@@ -164,7 +164,7 @@ pub enum StartError {
 }
 ```
 
-A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. Closures, `Closed`, `goals_for_item` and `starts_for_rack` come with issue #12, directions with issue #13.
+A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. Directions come with issue #13.
 
 ## Testing
 

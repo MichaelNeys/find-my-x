@@ -4,7 +4,7 @@
 //! through the `wasm` crate, in the browser. A [`Graph`] is built once from a
 //! snapshot; [`find_route`] then searches it for each [`RouteRequest`].
 //! [`goals_for_item`] and [`starts_for_rack`] turn an item and a manual entry
-//! into goal and start nodes.
+//! into goal and start nodes, and [`directions`] turns a route into steps.
 
 #![warn(missing_docs)]
 #![warn(clippy::missing_docs_in_private_items)]
@@ -15,6 +15,7 @@
 
 mod closures;
 mod cost;
+mod directions;
 mod filter;
 mod goals;
 mod graph;
@@ -25,6 +26,9 @@ mod search;
 mod starts;
 mod window;
 
+pub use directions::{
+    DirectionsError, SHARP_MIN_DEG, SLIGHT_MAX_DEG, STRAIGHT_MAX_DEG, directions,
+};
 pub use goals::goals_for_item;
 pub use graph::{Graph, GraphError};
 pub use route::Route;

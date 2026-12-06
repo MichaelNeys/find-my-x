@@ -15,6 +15,7 @@
 mod aisle;
 mod building;
 mod closure;
+mod direction_step;
 mod edge;
 mod item;
 mod key;
@@ -37,6 +38,7 @@ mod zone;
 pub use aisle::Aisle;
 pub use building::Building;
 pub use closure::Closure;
+pub use direction_step::{ArrivalRack, DirectionStep, Landmark, TurnDirection};
 pub use edge::{DoorType, Edge, EdgeKind, EdgeStatus};
 pub use item::Item;
 pub use key::Key;

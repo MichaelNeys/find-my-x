@@ -814,6 +814,114 @@ fn directions_treats_ramp_on_one_level_as_walking() {
     assert_steps(&steps, &[walk(12.0, Vec::new()), arrive(Vec::new())]);
 }
 
+/// Builds three levels where stairwell `stairs` goes from `ground` to
+/// `first` and connector `upper` from `first` to `second`, with a corridor
+/// on `first` between their stops: a (0, 0) and s0 (10, 0) on `ground`,
+/// s1 (10, 0) and t1 (`t_x`, 0) on `first`, t2 (`t_x`, 0) and b (`t_x`, 6)
+/// on `second`.
+///
+/// # Arguments
+///
+/// * `t_x` - The x of the `upper` stops t1 and t2; at 10 the corridor
+///   s1-t1 has no planar length.
+/// * `upper` - The connector with key `upper` between t1 and t2.
+/// * `upper_edge` - The kind of the edge t1-t2.
+///
+/// # Returns
+///
+/// The snapshot, validated.
+fn two_connectors_snapshot(t_x: f64, upper: VerticalConnector, upper_edge: EdgeKind) -> Snapshot {
+    snapshot(
+        vec![
+            level("ground", 0.0, 0.0),
+            level("first", 1.0, 3.5),
+            level("second", 2.0, 7.0),
+        ],
+        vec![stairwell("stairs", 4.0), upper],
+        vec![
+            junction("a", "ground", 0.0, 0.0),
+            stop("s0", "ground", 10.0, 0.0, "stairs"),
+            stop("s1", "first", 10.0, 0.0, "stairs"),
+            stop("t1", "first", t_x, 0.0, "upper"),
+            stop("t2", "second", t_x, 0.0, "upper"),
+            junction("b", "second", t_x, 6.0),
+        ],
+        vec![
+            corridor("a-s0", "a", "s0"),
+            edge("s0-s1", EdgeKind::Stairs, "s0", "s1"),
+            corridor("s1-t1", "s1", "t1"),
+            edge("t1-t2", upper_edge, "t1", "t2"),
+            corridor("t2-b", "t2", "b"),
+        ],
+    )
+}
+
+/// Checks that a walk of 0 m directly between two level changes of the
+/// same kind is left out and the two merge: stairs to `first`, a corridor
+/// of no planar length to the stop of another stairwell, and stairs to
+/// `second` are one level change by stairs to `second`.
+#[test]
+fn directions_merges_same_kind_level_changes_around_zero_length_walk() {
+    let snapshot = two_connectors_snapshot(10.0, stairwell("upper", 4.0), EdgeKind::Stairs);
+
+    let steps = directions_through(&snapshot, &["a", "s0", "s1", "t1", "t2", "b"]).unwrap();
+
+    assert_steps(
+        &steps,
+        &[
+            walk(10.0, Vec::new()),
+            change_level(ConnectorKind::Stairs, "second", 2.0, "second"),
+            walk(6.0, Vec::new()),
+            arrive(Vec::new()),
+        ],
+    );
+}
+
+/// Checks that a walk of 0 m directly between two level changes of
+/// different kinds is left out, but the changes stay apart: stairs to
+/// `first`, a corridor of no planar length, and an elevator to `second` are
+/// two adjacent level changes, each to the level at the end of its part.
+#[test]
+fn directions_drops_zero_length_walk_between_different_kind_level_changes() {
+    let snapshot = two_connectors_snapshot(10.0, elevator("upper", 2.0, 20.0), EdgeKind::Elevator);
+
+    let steps = directions_through(&snapshot, &["a", "s0", "s1", "t1", "t2", "b"]).unwrap();
+
+    assert_steps(
+        &steps,
+        &[
+            walk(10.0, Vec::new()),
+            change_level(ConnectorKind::Stairs, "first", 1.0, "first"),
+            change_level(ConnectorKind::Elevator, "second", 2.0, "second"),
+            walk(6.0, Vec::new()),
+            arrive(Vec::new()),
+        ],
+    );
+}
+
+/// Checks that a walk of more than 0 m between two level changes of the
+/// same kind is kept and the changes do not merge: the 1 m corridor from
+/// s1 (10, 0) to t1 (11, 0) on `first` stays a walk between two stairs
+/// steps.
+#[test]
+fn directions_keeps_walk_between_same_kind_level_changes() {
+    let snapshot = two_connectors_snapshot(11.0, stairwell("upper", 4.0), EdgeKind::Stairs);
+
+    let steps = directions_through(&snapshot, &["a", "s0", "s1", "t1", "t2", "b"]).unwrap();
+
+    assert_steps(
+        &steps,
+        &[
+            walk(10.0, Vec::new()),
+            change_level(ConnectorKind::Stairs, "first", 1.0, "first"),
+            walk(1.0, Vec::new()),
+            change_level(ConnectorKind::Stairs, "second", 2.0, "second"),
+            walk(6.0, Vec::new()),
+            arrive(Vec::new()),
+        ],
+    );
+}
+
 // --- Landmarks -------------------------------------------------------------
 
 /// Checks that nodes with a label or a QR code inside a walk are its

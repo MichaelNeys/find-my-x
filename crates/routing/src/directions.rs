@@ -21,6 +21,9 @@ pub const SLIGHT_MAX_DEG: f64 = 45.0;
 /// The smallest turn angle, in degrees, that counts as a sharp turn.
 pub const SHARP_MIN_DEG: f64 = 135.0;
 
+/// Half a turn, in degrees: the largest turn angle.
+const HALF_TURN_DEG: f64 = 180.0;
+
 /// Why the directions of a route cannot be given.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DirectionsError {
@@ -61,30 +64,20 @@ pub enum DirectionsError {
 /// most [`STRAIGHT_MAX_DEG`] is straight on: no turn, and the walks on both
 /// sides merge. Up to [`SLIGHT_MAX_DEG`] it is a slight turn, from
 /// [`SHARP_MIN_DEG`] a sharp one, and a plain left or right in between. A
-/// segment of zero planar length has no heading, adds 0 m and counts as
-/// straight on. Walk distances are planar; `length_override_m` plays no part.
+/// segment of zero planar length adds 0 m and counts as straight on. Walk
+/// distances are planar; `length_override_m` plays no part. A walk of 0 m
+/// is never given, and the landmarks it would pass are left out with it.
 ///
 /// Consecutive nodes on different levels are a level change. A run of
-/// level changes over edges of one kind is one
-/// [`DirectionStep::ChangeLevel`] to the level of the last node of the run;
-/// a run is split where the edge kind changes, so stairs directly followed
-/// by an elevator give two steps, each to the level at the end of its part.
-/// A walk of 0 m is never given, wherever it falls, and the landmarks it
-/// would pass are left out with it. Between two level changes, changes of
-/// one kind on both sides of it merge into one run, and of different kinds
-/// become two adjacent steps. At the start or before the arrival it is
-/// simply left out, so a route can begin with a level change and end with a
-/// level change directly followed by [`DirectionStep::Arrive`]. A route
-/// whose only walking is 0 m gives only [`DirectionStep::Arrive`].
-/// Its connector is the kind of the level-changing edges in
-/// `route.edges`: a `stairs`, `elevator` or `ramp` edge gives
+/// level changes over edges of one kind, with at most 0 m of walking in
+/// between, is one [`DirectionStep::ChangeLevel`] to the level of the last
+/// node of the run; where the edge kind changes, a new step begins. Its
+/// connector is the kind of the level-changing edges in `route.edges`: a
+/// `stairs`, `elevator` or `ramp` edge gives
 /// [`ConnectorKind::Stairs`](core_types::ConnectorKind::Stairs),
-/// `Elevator` or `Ramp`. Level-changing edges belong to that step: their
-/// planar length is in no walk, and no turn is computed onto or off them, so
-/// the walk before ends at the node where the connector is entered and the
-/// heading starts afresh after it. A ramp with both ends on one level is
-/// walking. A zero-length segment keeps the heading from before it, so a
-/// turn right after it is still found.
+/// `Elevator` or `Ramp`. The planar length of a level-changing edge is in
+/// no walk, and no turn directly follows a level change. A ramp with both
+/// ends on one level is walking.
 ///
 /// A node is a landmark when it has a label or a QR code that is not retired
 /// at `at`; the landmark lists the codes not retired at `at`, in snapshot
@@ -211,6 +204,8 @@ impl StepBuilder {
             (None, None) => (0.0, Vec::new()),
         };
         self.walk = Some((distance_m + length_m, passes));
+        // A segment of zero planar length has no heading of its own, so the
+        // one before it carries over and a turn right after it is still found.
         if heading.is_some() {
             self.heading = heading;
         }
@@ -218,11 +213,9 @@ impl StepBuilder {
 
     /// Adds a segment that changes the level, over a vertical edge.
     ///
-    /// The walk in progress ends where the connector is entered, and the
-    /// heading starts afresh after it; a walk of 0 m directly after a level
-    /// change is left out. When the step before is then a level change over
-    /// an edge of the same kind, the run goes on and that step now ends on
-    /// `level`.
+    /// The walk in progress ends. When the step before is then a level change
+    /// over an edge of the same kind, the run goes on and that step now ends
+    /// on `level`.
     ///
     /// # Arguments
     ///
@@ -248,15 +241,10 @@ impl StepBuilder {
                 });
             }
         };
+        // The walk before ends where the connector is entered, and no turn
+        // is computed onto or off the connector: the heading starts afresh.
         let walk = self.walk.take();
-        let after_level_change =
-            matches!(self.steps.last(), Some(DirectionStep::ChangeLevel { .. }));
-        let is_zero_m = walk
-            .as_ref()
-            .is_some_and(|(distance_m, _)| *distance_m == 0.0);
-        if !(after_level_change && is_zero_m) {
-            self.end_walk(walk);
-        }
+        self.end_walk(walk);
         self.heading = None;
         let step = DirectionStep::ChangeLevel {
             connector,
@@ -264,8 +252,8 @@ impl StepBuilder {
             ordinal: level.ordinal,
             level_name: level.name.clone(),
         };
-        // Every walked segment leaves a walk, so a level change as the last
-        // step means only level changes and 0 m walks lie between the two.
+        // Only a walk of more than 0 m becomes a step, so a level change as the
+        // last step means at most 0 m of walking lies between the two.
         let continues_run = matches!(
             self.steps.last(),
             Some(DirectionStep::ChangeLevel { connector: last, .. }) if *last == connector
@@ -277,14 +265,17 @@ impl StepBuilder {
         Ok(())
     }
 
-    /// Adds a finished walk as a step.
+    /// Adds a finished walk as a step, unless it is 0 m long.
     ///
     /// # Arguments
     ///
     /// * `walk` - The walk: its planar length in metres and the landmarks
-    ///   passed; `None` adds nothing.
+    ///   passed; `None` adds nothing, and a walk of 0 m is dropped with its
+    ///   landmarks.
     fn end_walk(&mut self, walk: Option<(f64, Vec<Landmark>)>) {
-        if let Some((distance_m, passes)) = walk {
+        if let Some((distance_m, passes)) = walk
+            && distance_m > 0.0
+        {
             self.steps.push(DirectionStep::Walk { distance_m, passes });
         }
     }
@@ -398,8 +389,8 @@ fn turn_between(incoming: (f64, f64), outgoing: (f64, f64)) -> Option<(TurnDirec
     let dot = incoming.0 * outgoing.0 + incoming.1 * outgoing.1;
     let mut angle_deg = cross.atan2(dot).to_degrees();
     // A U-turn with a cross product of -0.0 gives -180, outside (-180, 180].
-    if angle_deg <= -180.0 {
-        angle_deg = 180.0;
+    if angle_deg <= -HALF_TURN_DEG {
+        angle_deg = HALF_TURN_DEG;
     }
     let size_deg = angle_deg.abs();
     let left = angle_deg > 0.0;

@@ -302,6 +302,23 @@ fn validate_rejects_rack_code_with_whitespace() {
     assert_eq!(results, [true, true, true, true]);
 }
 
+/// Checks that an empty rack code is rejected, like the schema's
+/// `CHECK (code <> '')`: rack `K01` on floor 3 with code `""`.
+#[test]
+fn validate_rejects_empty_rack_code() {
+    let mut snapshot = test_building();
+    let rack = snapshot
+        .racks
+        .iter_mut()
+        .find(|rack| rack.code == "K01")
+        .unwrap();
+    rack.code = String::new();
+
+    let result = snapshot.validate();
+
+    assert!(is_invalid_row(&result), "{result:?}");
+}
+
 /// Checks that two aisles with one code on one level are reported.
 #[test]
 fn validate_rejects_duplicate_aisle_code_on_level() {

@@ -563,6 +563,172 @@ mod tests {
         assert_eq!(results, [true, true, true, true]);
     }
 
+    /// The version of the migration that rebuilds `rack` for case-insensitive
+    /// codes (`20261205130000_rack_code_nocase.sql`).
+    const RACK_CODE_NOCASE_VERSION: i64 = 20_261_205_130_000;
+
+    /// Opens a database with only the migrations before a version, and one
+    /// tenant (ID 1), so a test can add data an old schema allowed.
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - A SQLite URL; a missing file is created.
+    /// * `version` - The first migration version that is left out.
+    ///
+    /// # Returns
+    ///
+    /// A pool with one connection, with foreign keys on like [`connect`].
+    async fn database_before(url: &str, version: i64) -> SqlitePool {
+        let options = SqliteConnectOptions::from_str(url)
+            .unwrap()
+            .create_if_missing(true)
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(MAX_CONNECTIONS_IN_MEMORY)
+            .connect_with(options)
+            .await
+            .unwrap();
+        let earlier = MIGRATOR
+            .iter()
+            .filter(|migration| migration.version < version)
+            .cloned()
+            .collect();
+        Migrator::with_migrations(earlier).run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO tenant (id, name) VALUES (1, 'Test library')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    /// Opens a database in memory with only the migrations before a version,
+    /// and one tenant (ID 1).
+    ///
+    /// # Arguments
+    ///
+    /// * `version` - The first migration version that is left out.
+    ///
+    /// # Returns
+    ///
+    /// A pool with one connection, with foreign keys on like [`connect`].
+    async fn memory_database_before(version: i64) -> SqlitePool {
+        database_before("sqlite::memory:", version).await
+    }
+
+    /// Checks that the rack rebuild keeps a rack and the rows that refer to
+    /// it: rack 7 in aisle 3, with access point 11 and placement 13, keep
+    /// their IDs, no reference breaks, and foreign keys are on again.
+    #[tokio::test]
+    async fn rack_code_nocase_migration_keeps_data() {
+        let pool = memory_database_before(RACK_CODE_NOCASE_VERSION).await;
+        let level_id = insert_building(&pool, &[0.0]).await;
+        let (node_id, _) = insert_two_nodes(&pool, level_id).await;
+        sqlx::query("INSERT INTO aisle (id, level_id, code, width_m) VALUES (3, ?, 'K', 1.2)")
+            .bind(level_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO rack (id, level_id, aisle_id, code, kind, x, y, width_m, depth_m) \
+             VALUES (7, ?, 3, 'K01', 'rack', 0, 0, 1, 0.3)",
+        )
+        .bind(level_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO rack_access (id, rack_id, node_id) VALUES (11, 7, ?)")
+            .bind(node_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO item (id, tenant_id, type, title) VALUES (1, 1, 'book', 'Dune')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO placement (id, item_id, rack_id) VALUES (13, 1, 7)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        MIGRATOR.run(&pool).await.unwrap();
+
+        let rack: (i64, Option<i64>, String) =
+            sqlx::query_as("SELECT id, aisle_id, code FROM rack")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let access: (i64, i64) = sqlx::query_as("SELECT id, rack_id FROM rack_access")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let placement: (i64, i64) = sqlx::query_as("SELECT id, rack_id FROM placement")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let broken_references: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM pragma_foreign_key_check")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let foreign_keys: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(rack, (7, Some(3), "K01".to_owned()));
+        assert_eq!(access, (11, 7));
+        assert_eq!(placement, (13, 7));
+        assert_eq!(broken_references, 0);
+        assert_eq!(foreign_keys, 1);
+    }
+
+    /// Checks that the rack rebuild fails on codes that differ only in ASCII
+    /// case on one level and changes nothing: after the connection closes,
+    /// a new connection to the file still finds both racks, `K01` and `k01`,
+    /// in the old `rack` table (table-level `UNIQUE (level_id, code)`, no
+    /// `rack_level_id_code` index).
+    #[tokio::test]
+    async fn rack_code_nocase_migration_rejects_case_duplicate() {
+        let folder = TemporaryFolder::new("rack-code-nocase-duplicate");
+        let url = format!("sqlite:{}", folder.path.join("fmx.sqlite").display());
+        let pool = database_before(&url, RACK_CODE_NOCASE_VERSION).await;
+        let level_id = insert_building(&pool, &[0.0]).await;
+        insert_rack(&pool, level_id, "K01").await.unwrap();
+        insert_rack(&pool, level_id, "k01").await.unwrap();
+
+        let result = MIGRATOR.run(&pool).await;
+        pool.close().await;
+
+        let reopened = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::from_str(&url).unwrap())
+            .await
+            .unwrap();
+        let codes: Vec<String> = sqlx::query_scalar("SELECT code FROM rack ORDER BY code")
+            .fetch_all(&reopened)
+            .await
+            .unwrap();
+        let rack_table: String = sqlx::query_scalar(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'rack'",
+        )
+        .fetch_one(&reopened)
+        .await
+        .unwrap();
+        let nocase_indexes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'rack_level_id_code'",
+        )
+        .fetch_one(&reopened)
+        .await
+        .unwrap();
+        reopened.close().await;
+        assert!(result.is_err());
+        assert_eq!(codes, ["K01", "k01"]);
+        assert!(
+            rack_table.contains("UNIQUE (level_id, code)"),
+            "{rack_table}"
+        );
+        assert_eq!(nocase_indexes, 0);
+    }
+
     /// Checks that stairs without steps are rejected, so they are never step-free.
     #[tokio::test]
     async fn edge_rejects_stairs_without_steps() {

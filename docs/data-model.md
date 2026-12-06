@@ -91,7 +91,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 | --- | --- | --- |
 | `route_profile` | id, tenant_id, name, allow_steps, allow_stairs, max_slope_pct?, min_width_m?, elevator_penalty_s, door_penalty_s, manual_door_penalty_s, walking_speed_m_s | Default, wheelchair, step-free; thresholds, penalties in seconds and walking speed per organisation; the three penalties default to 0 when missing (`NOT NULL DEFAULT 0` in the schema, a missing field in the snapshot JSON reads as 0) |
 | `closure` | id, level_id, polygon?, reason, valid_from, valid_to | Works, temporary exhibition |
-| `closure_edge` | closure_id, edge_id | The edges a closure blocks: listed by hand, or flagged when an exhibition polygon is published |
+| `closure_edge` | closure_id, edge_id | The edges a closure blocks: listed by hand, or flagged from the closure's polygon when the closure is saved (phase 7) |
 | `plan_revision` | id, building_id, version, status (draft/published), author, published_at? | Version control of the floor plan |
 
 ## Design rules
@@ -114,7 +114,7 @@ The schema itself rejects data that would make a route wrong, so neither the edi
 | Rule | Constraint |
 | --- | --- |
 | A building has each floor only once | `UNIQUE(building_id, ordinal)` on `level` |
-| Floor + rack code identifies one rack, whatever the case or whitespace a visitor types | A case-insensitive unique index on `rack (level_id, code)`, so `K01` and `k01` cannot both exist on one level; a `CHECK` rejects a `code` that contains whitespace. Case means ASCII case (`COLLATE NOCASE`) and whitespace ASCII whitespace, as in the router; a stored code keeps the case it was entered in |
+| Floor + rack code identifies one rack, whatever the case or whitespace a visitor types | The unique index `rack_level_id_code ON rack (level_id, code COLLATE NOCASE)`, so `K01` and `k01` cannot both exist on one level; a `CHECK` with `GLOB` rejects a `code` that contains ASCII whitespace (characters 9–13 and 32). Case means ASCII case (`COLLATE NOCASE`), as in the router; a stored code keeps the case it was entered in ([migration](../crates/server/migrations/20261205130000_rack_code_nocase.sql)) |
 | Stairs are never step-free, so never wheelchair accessible | `step` and `stairs` edges have `step_count > 0`; every other kind has `step_count = 0` |
 | The A\* heuristic never overestimates | `cost_factor >= 1` |
 | A door edge says what kind of door it is | `door_type` is set exactly on `door` edges |
@@ -222,7 +222,7 @@ A rack has no fixed "side A and B" but one or more **access points**, each on a 
 
 **Temporary displays** get a time window (`valid_from`, `valid_to`), just like a closure:
 
-- The table does not change the `width_m` of the edges it touches, and the router does not narrow them. The editor (phase 5) computes the width the table leaves free and warns before the table goes live if less than the minimum width remains ([routing](routing.md#closures-and-temporary-obstacles)).
+- The table does not change the `width_m` of the edges it touches, and the router does not narrow them. The editor's validation layer (phase 6) computes the width the table leaves free and warns before the table goes live if less than the minimum width remains ([routing](routing.md#closures-and-temporary-obstacles)).
 - Books on the table get a `placement` with the same time window. While it is active (and the table too), it replaces the item's permanent placements; afterwards the catalogue points back to the regular rack.
 - From `valid_to` on, the table is no longer a start or a goal, automatically.
 

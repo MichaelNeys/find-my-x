@@ -54,6 +54,7 @@ Build the router on test data first, then the editor: that shows early whether t
 
 - [ ] Nodes and edges, linking stairs and elevators
 - [ ] Validation layer per profile
+- [ ] Warn when an active table leaves less than the minimum width
 - [ ] Draft/publish
 - [ ] Print QR sheets
 
@@ -61,6 +62,7 @@ Build the router on test data first, then the editor: that shows early whether t
 
 - [ ] Enter items manually (title, author, optional ISBN, rack) and move them
 - [ ] Closures and exhibitions with a time window
+- [ ] Flag the edges a closure polygon intersects when the closure is saved
 - [ ] Roles per tenant
 
 ### Phase 8: Make it generic and demonstrate

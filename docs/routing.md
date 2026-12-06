@@ -95,9 +95,9 @@ When none of them finds a path, the result is `Unreachable`.
 
 **Closures come with the request.** An edge drops out if `status = closed` or if a closure that is active at `at` lists it. The caller passes the closures in `RouteRequest.closures`; the router keeps the ones active at `at`. Closures change without a publish ([changes](changes-and-scaling.md)), so they are not part of the `Graph`: nothing is redrawn or rebuilt. An edge in a closure that the graph does not know is skipped; the closure's other edges still apply. The closure's level plays no part in the router (publish checks that its edges are on that level).
 
-**A closure with only a polygon blocks nothing yet.** The router only looks at a closure's edges, never at its polygon. The edges an exhibition polygon intersects are flagged as the closure's edges when it is published (phase 6); until then such a closure blocks no edge.
+**A closure with only a polygon blocks nothing yet.** The router only looks at a closure's edges, never at its polygon. The edges a closure polygon intersects are flagged as the closure's edges when the closure is saved (phase 7); closures are never published ([changes](changes-and-scaling.md)). Until then such a closure blocks no edge.
 
-**A temporary table does not change edge widths in the router.** The router uses each edge's stored `width_m`. The width a table leaves free is the editor's concern (phase 5): it warns before the table goes live when less than the minimum width remains ([data model](data-model.md#racks-head-racks-and-tables)). While it is active, a table is a start and a goal like any other rack.
+**A temporary table does not change edge widths in the router.** The router uses each edge's stored `width_m`. The width a table leaves free is the editor's concern: its validation layer (phase 6) warns before the table goes live when less than the minimum width remains ([data model](data-model.md#racks-head-racks-and-tables)). While it is active, a table is a start and a goal like any other rack.
 
 ## From node sequence to directions
 
@@ -175,7 +175,7 @@ The router is built and tested first on a hand-made test building (phase 2). Min
 - with several access points, the nearest one wins;
 - an active closure reroutes the path; from `valid_to` on it no longer does;
 - a route that only exists through an active closure gives `Closed` with that closure;
-- a temporary `placement` overrides the permanent one while it is active;
+- a temporary `placement` replaces the permanent one while it is active;
 - the heuristic never overestimates: a property test (`proptest`, a dev-dependency of `routing`) checks that the A\* cost equals the Dijkstra cost on generated graphs.
 
 A test of a single rule (a cost, a threshold, a skipped start node) builds a small graph in code. A building-wide case loads the test building or one of its [variants](development.md#test-data). The `proptest` regression files (`crates/routing/tests/*.proptest-regressions`) are committed, so a failing case found once is replayed on every run.

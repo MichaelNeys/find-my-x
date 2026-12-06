@@ -19,10 +19,10 @@ Issue #12 makes the router of phase 2 take time into account: closures that are 
 
 1. **Half-open time windows.** A closure, placement or rack is active when `valid_from <= at < valid_to`. A placement or rack may have only one bound; the missing side is open (only `valid_from`: active from then on; only `valid_to`: active until then). With at least one bound it is temporary, also for the replace rule in point 5; with neither it is permanent and always active. `at` is UTC and passed by the caller; `routing` never reads the clock.
 2. **Closures come with the request.** `RouteRequest` gets `closures: &[Closure]`; the router uses the ones active at `at` and skips every edge they list. Closures change without a publish, so they are not part of the `Graph`.
-3. **A closure with only a polygon blocks nothing** until the publish step of phase 6 flags the edges its polygon intersects.
+3. **A closure with only a polygon blocks nothing** until the publish step of phase 6 flags the edges its polygon intersects. *(Amended: the edges are flagged when the closure is saved, in phase 7; see [Amendments](#amendments).)*
 4. **New result `RouteResult::Closed { closures }`.** After the normal search (`Found`) and the profile fallback (`Blocked`), a third search ignores the profile's exclusions and the active closures; `status = closed` still applies. A path gives `Closed` with the active closures whose edges it passes, in walking order, each once. `Closed` gives the reason, not a route. Otherwise the result is `Unreachable`.
 5. **Goals from the catalogue:** `goals_for_item(snapshot, item, at)` in `routing`, a pure function on the `Snapshot`. Active temporary placements on active racks replace all permanent placements of the item; otherwise the permanent placements apply. A rack outside its own window is never a goal. Copies in several racks join one goal set; the goals are the `rack_access` nodes.
-6. **A temporary table does not change edge widths in the router.** The editor (phase 5) warns before the table goes live when less than the minimum width remains.
+6. **A temporary table does not change edge widths in the router.** The editor (phase 5) warns before the table goes live when less than the minimum width remains. *(Amended: the warning belongs to the validation layer of phase 6; see [Amendments](#amendments).)*
 7. **Start from a manual entry:** `starts_for_rack(snapshot, level, code, at)` returns the rack's access nodes. It removes all whitespace from `code` and compares case-insensitively, both in the ASCII sense only (like SQLite `COLLATE NOCASE`, so the database and the router agree); stored rack codes keep the case they were entered in, contain no whitespace and are unique per level regardless of case. An unknown code, or a temporary rack outside its window, gives `StartError::UnknownRack { level, code }`, never a panic.
 
 The full rules are in [routing](../routing.md#closures-and-temporary-obstacles).
@@ -43,5 +43,11 @@ The full rules are in [routing](../routing.md#closures-and-temporary-obstacles).
 
 - `RouteRequest`, `RouteResult` and the public API of `routing` change; the WebAssembly binding, and later the API and the PWA, must handle `Closed` and `StartError`.
 - A search that ends in `Unreachable` can now run three times; with a few thousand nodes this does not matter.
-- Until phase 5, a temporary table in a narrow aisle does not keep a wheelchair route away from it; an administrator who needs that adds a closure for the same window.
-- Until phase 6, a closure must list its edges to have any effect.
+- Until phase 5, a temporary table in a narrow aisle does not keep a wheelchair route away from it; an administrator who needs that adds a closure for the same window. *(Amended: until phase 6.)*
+- Until phase 6, a closure must list its edges to have any effect. *(Amended: until phase 7.)*
+
+## Amendments
+
+- 2026-12-06 (approved by Michael Neys, `/pre-pr` review of issue #12):
+  - **Point 3:** closures are never published; they take effect at once ([changes](../changes-and-scaling.md)). So the edges a closure polygon intersects are flagged as its `closure_edge` rows when the closure is saved, in phase 7 ("Closures and exhibitions with a time window"), not on publish in phase 6. Until phase 7, a closure must list its edges to have any effect.
+  - **Point 6:** the warning that an active temporary table leaves less than the minimum width belongs to the validation layer of phase 6, as in the [editor](../editor.md#features) and the [roadmap](../roadmap.md). Until phase 6, an administrator who needs to keep a wheelchair route away from such a table adds a closure for the same window.

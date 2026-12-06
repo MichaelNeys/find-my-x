@@ -15,6 +15,7 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Access point | `rack_access` | Spot in the aisle where you stand in front of a rack; points to a node |
 | Item, book | `item` | What is being searched for: book, product, artwork |
 | Placement | `placement` | Where an item is, possibly temporarily |
+| Temporary rack | `rack` with `valid_from`/`valid_to` | A rack, usually a table or display, with a time window; outside its window it is never a start or a goal |
 | Temporary placement | `placement` with `valid_from`/`valid_to` | A placement with a time window; while it and its rack are active, the item's temporary placements replace all its permanent ones |
 | Time window | `valid_from`, `valid_to` | When a closure, placement or rack is active: half-open, `valid_from <= at < valid_to`; a placement or rack may have only one bound, the missing side is then open; with at least one bound it is temporary, with neither it is permanent and always active |
 | Node | `node` | Point in the walking graph: junction, entrance, door, access point or connector node |
@@ -38,7 +39,9 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Start nodes | `RouteRequest.starts`, from `starts_for_rack` on manual entry | The QR node, or the access nodes of the rack whose floor and code the visitor typed |
 | Start error | `StartError` | Why a manual entry gives no start: `UnknownRack` when no active rack has that code on that floor |
 | Route | `Route` | A path the router found: `nodes` and `edges` in walking order, and its total cost `cost_s` in seconds |
-| Route result | `RouteResult` | Outcome of a search: `Found` with a route; `Blocked` when the profile allows no route, with a `fallback` route that ignores the profile's exclusions and the `blocking` edges on it; `Closed` when only a route through active closures exists, with those `closures` and no route; or `Unreachable` |
+| Route result | `RouteResult` | Outcome of a search: `Found` with a route; `Blocked` when the profile allows no route, with a `fallback` route that ignores the profile's exclusions and the `blocking` edges on it; `Closed` when only a route through active closures (`closure` rows) exists, with those `closures` and no route; or `Unreachable`, also when only an edge with `status = closed` is in the way |
+| Profile fallback | — | The router's second search ([routing](routing.md#when-no-accessible-route-exists)): ignores the profile's exclusions, active closures still apply; a path gives `Blocked` |
+| Closure fallback | — | The router's third search ([routing](routing.md#when-no-accessible-route-exists)): ignores the profile's exclusions and the active closures, `status = closed` still applies; a path gives `Closed` |
 | Closure | `closure` | Temporarily unusable edges or zones (works, exhibition) |
 | Closed edge | `closure_edge` | One edge that a closure blocks |
 | Retired QR code | `qr_code` with `retired_at` | A code that was unassigned or whose node was deleted; kept, and never changed again, so it is never reused |

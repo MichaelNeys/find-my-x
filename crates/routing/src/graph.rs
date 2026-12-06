@@ -223,6 +223,15 @@ impl Graph {
         &self.nodes[number]
     }
 
+    /// Returns the number of edges.
+    ///
+    /// # Returns
+    ///
+    /// The number of edges; edge numbers run from 0 up to it.
+    pub(crate) fn edge_count(&self) -> usize {
+        self.edges.len()
+    }
+
     /// Returns an edge.
     ///
     /// # Arguments

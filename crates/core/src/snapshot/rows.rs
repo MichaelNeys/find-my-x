@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use super::{Snapshot, SnapshotError};
 use crate::edge::{Edge, EdgeKind};
 use crate::node::NodeKind;
+use crate::rack_code::is_code_whitespace;
 use crate::timestamp::Timestamp;
 use crate::vertical_connector::ConnectorKind;
 
@@ -63,6 +64,12 @@ impl Snapshot {
                 is_ordered(rack.valid_from, rack.valid_to),
                 owner,
                 "a time window ends after it starts",
+            )?;
+            rule(!rack.code.is_empty(), owner, "a rack code is not empty")?;
+            rule(
+                !rack.code.chars().any(is_code_whitespace),
+                owner,
+                "a rack code contains no whitespace",
             )?;
         }
         Ok(())

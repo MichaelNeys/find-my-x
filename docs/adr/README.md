@@ -12,6 +12,7 @@ Each ADR records one decision: the context, the decision, the alternatives consi
 | [0006](0006-generic-schema-tenant-labels.md) | Generic schema, library terms only in the UI | Accepted |
 | [0007](0007-one-database-for-all-tenants.md) | One database for all tenants | Accepted |
 | [0008](0008-router-cost-model.md) | Router cost model: heuristic without height term, vertical cost per metre, wait once per ride, door penalties | Accepted |
+| [0009](0009-time-in-the-router.md) | Time in the router: half-open windows, closures per request, `Closed` result, temporary placements replace permanent ones | Accepted |
 
 ## Template
 

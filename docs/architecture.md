@@ -72,11 +72,27 @@ sequenceDiagram
     else unchanged or offline
         S-->>P: 304 / no response → local snapshot
     end
+    opt manual entry instead of a QR code
+        P->>W: starts_for_rack(snapshot, level, code, at)
+        W-->>P: start nodes (or StartError)
+    end
     B->>P: searches a book
-    P->>P: book → placement → rack → access nodes
-    P->>W: route(start node, goal nodes, profile, closures)
-    W-->>P: node sequence + directions
-    P-->>B: route on the map, step by step
+    P->>W: goals_for_item(snapshot, item, at)
+    W-->>P: goal nodes (access nodes of the active racks)
+    P->>W: route(starts, goals, profile, closures, at)
+    alt Found
+        W-->>P: route (node sequence)
+        P-->>B: route on the map, step by step
+    else Blocked
+        W-->>P: fallback route + blocking edges
+        P-->>B: no route for this profile, and where
+    else Closed
+        W-->>P: active closures on the way
+        P-->>B: closed, with the reason and until when
+    else Unreachable
+        W-->>P: no path
+        P-->>B: not reachable
+    end
 ```
 
 When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint) with exactly the same code; useful for tests and for clients without WebAssembly.

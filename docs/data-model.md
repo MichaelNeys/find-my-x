@@ -60,7 +60,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 | Table | Key fields | Purpose |
 | --- | --- | --- |
 | `aisle` | id, level_id, code ("K"), width_m | Aisle with racks on one or both sides; the letter in every rack code along it; basis for the aisle generator |
-| `rack` | id, level_id, aisle_id?, code ("K01"), kind, group_id?, x, y, width_m, depth_m, rotation_deg, valid_from?, valid_to? | Shape, position and kind; `UNIQUE(level_id, code)` so floor + rack code identifies one rack; `aisle_id` is the aisle the rack is reached from, empty for standalone tables and displays; `group_id` links two back-to-back racks (in neighbouring aisles); time window for temporary displays |
+| `rack` | id, level_id, aisle_id?, code ("K01"), kind, group_id?, x, y, width_m, depth_m, rotation_deg, valid_from?, valid_to? | Shape, position and kind; the code never contains whitespace and is unique per level regardless of case, so floor + rack code identifies one rack; `aisle_id` is the aisle the rack is reached from, empty for standalone tables and displays; `group_id` links two back-to-back racks (in neighbouring aisles); time window for temporary displays |
 | `rack_access` | id, rack_id, node_id, label? | Access points: where you stand in front of the rack; exactly one for an ordinary rack, one per free side (2–4) for a table or display |
 
 `rack.kind` is one of: `rack`, `head_rack`, `table`, `display_case`.
@@ -83,7 +83,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 | Table | Key fields | Purpose |
 | --- | --- | --- |
 | `item` | id, tenant_id, type, title, external_id? (e.g. ISBN), meta (JSON) | Generic: book, product, artwork |
-| `placement` | id, item_id, rack_id, copies, valid_from?, valid_to?, updated_at | Where an item is; with a time window, a temporary placement that overrides the permanent one while it lasts; `updated_at` is kept current by the database, so clients fetch only what changed |
+| `placement` | id, item_id, rack_id, copies, valid_from?, valid_to?, updated_at | Where an item is; with a time window, a temporary placement that replaces the item's permanent placements while it and its rack are active; `updated_at` is kept current by the database, so clients fetch only what changed |
 
 ### Administration
 
@@ -91,7 +91,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 | --- | --- | --- |
 | `route_profile` | id, tenant_id, name, allow_steps, allow_stairs, max_slope_pct?, min_width_m?, elevator_penalty_s, door_penalty_s, manual_door_penalty_s, walking_speed_m_s | Default, wheelchair, step-free; thresholds, penalties in seconds and walking speed per organisation; the three penalties default to 0 when missing (`NOT NULL DEFAULT 0` in the schema, a missing field in the snapshot JSON reads as 0) |
 | `closure` | id, level_id, polygon?, reason, valid_from, valid_to | Works, temporary exhibition |
-| `closure_edge` | closure_id, edge_id | The edges a closure blocks: listed by hand, or flagged when an exhibition polygon is published |
+| `closure_edge` | closure_id, edge_id | The edges a closure blocks: listed by hand, or flagged from the closure's polygon when the closure is saved (phase 7) |
 | `plan_revision` | id, building_id, version, status (draft/published), author, published_at? | Version control of the floor plan |
 
 ## Design rules
@@ -105,7 +105,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 
 - **Stored in UTC.** Every point in time (`valid_from`, `valid_to`, `published_at`, `printed_at`, `retired_at`, `updated_at`) is UTC text in ISO 8601, for example `2026-11-29T14:00:00Z`. SQLite has no date type, but this format sorts and compares correctly as text, it is readable in a database browser, and `datetime('now')` and `strftime()` in SQLite also work in UTC. The schema checks every value by letting SQLite parse it and write it back in that exact format: only a real date and time in UTC, to the second, is the same afterwards. So `2026-02-31` (which SQLite would shift to 3 March) and `29:59` are rejected, and text comparison of times is always correct.
 - **Each building has a timezone.** `building.timezone` is an IANA name (`Europe/Brussels`), never a fixed offset, because of daylight saving time. An administrator enters local time ("exhibition until 31 December, 18:00"), which is converted to UTC once; the UI converts back for display.
-- **The router only compares.** It checks time windows against the moment it is given, in UTC, and never needs the timezone or the clock.
+- **The router only compares.** It checks time windows against the moment it is given, in UTC, and never needs the timezone or the clock. A window is half-open: active when `valid_from <= at < valid_to`. A placement or rack may have only one bound, and the missing side is open: only `valid_from` means active from then on, only `valid_to` means active until then. With at least one bound it is temporary; with neither it is permanent and always active ([routing](routing.md#closures-and-temporary-obstacles)).
 
 ## Constraints in the schema
 
@@ -114,7 +114,7 @@ The schema itself rejects data that would make a route wrong, so neither the edi
 | Rule | Constraint |
 | --- | --- |
 | A building has each floor only once | `UNIQUE(building_id, ordinal)` on `level` |
-| Floor + rack code identifies one rack | `UNIQUE(level_id, code)` on `rack` |
+| Floor + rack code identifies one rack, whatever the case or whitespace a visitor types | The unique index `rack_level_id_code ON rack (level_id, code COLLATE NOCASE)`, so `K01` and `k01` cannot both exist on one level; a `CHECK` with `GLOB` rejects a `code` that contains ASCII whitespace (characters 9–13 and 32). Case means ASCII case (`COLLATE NOCASE`), as in the router; a stored code keeps the case it was entered in ([migration](../crates/server/migrations/20261205130000_rack_code_nocase.sql)) |
 | Stairs are never step-free, so never wheelchair accessible | `step` and `stairs` edges have `step_count > 0`; every other kind has `step_count = 0` |
 | The A\* heuristic never overestimates | `cost_factor >= 1` |
 | A door edge says what kind of door it is | `door_type` is set exactly on `door` edges |
@@ -180,7 +180,7 @@ Wheelchair accessibility is not a checkbox but a derivation: the administrator r
 | Ramp to a half floor | `ramp` edge between nodes on both levels | Yes, if the slope is at most the profile's maximum |
 | Ramp within one floor | `ramp` edge on the same level | Same |
 | Elevator | `elevator` edges between the stops of one connector | Yes, only on floors where it stops |
-| Narrow passage (also caused by a table in the aisle) | `width_m` on the edge (effective width) | No if narrower than the minimum width; exactly the minimum is allowed |
+| Narrow passage | `width_m` on the edge (effective width) | No if narrower than the minimum width; exactly the minimum is allowed |
 | Door | `door_type`: open, automatic, manual | Yes; an automatic or manual door costs the profile's `door_penalty_s` or `manual_door_penalty_s` |
 
 **A step is its own edge, not a property of a whole corridor.** Split the corridor where the step is: node before, node after, short `step` edge in between. The rest of the corridor stays usable, and a ramp next to the step is a parallel edge.
@@ -222,9 +222,9 @@ A rack has no fixed "side A and B" but one or more **access points**, each on a 
 
 **Temporary displays** get a time window (`valid_from`, `valid_to`), just like a closure:
 
-- The effective width of the edges the table touches decreases. If less than the minimum width remains, the editor warns before the table goes live.
-- Books on the table get a `placement` with the same time window. It overrides the permanent location while it lasts; afterwards the catalogue points back to the regular rack.
-- After `valid_to`, the table and its effect on the aisle disappear automatically.
+- The table does not change the `width_m` of the edges it touches, and the router does not narrow them. The editor's validation layer (phase 6) computes the width the table leaves free and warns before the table goes live if less than the minimum width remains ([routing](routing.md#closures-and-temporary-obstacles)).
+- Books on the table get a `placement` with the same time window. While it is active (and the table too), it replaces the item's permanent placements; afterwards the catalogue points back to the regular rack.
+- From `valid_to` on, the table is no longer a start or a goal, automatically.
 
 ## Relation to indoor standards
 

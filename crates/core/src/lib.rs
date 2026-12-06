@@ -26,6 +26,7 @@ mod point;
 mod qr_code;
 mod rack;
 mod rack_access;
+pub mod rack_code;
 mod route_profile;
 mod snapshot;
 mod timestamp;

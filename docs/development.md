@@ -50,6 +50,7 @@ Our own settings get the `FMX_` prefix ([conventions](conventions.md#33-names-ou
 - The migrations only create the schema; a fresh database has no tenants. The demo tenant and its route profiles come from `seed`, so a production database never contains demo data.
 - Migrations are **forward-only**: a mistake is fixed with a new migration, or during development by deleting `data/fmx.sqlite`.
 - Never change a migration that is already on `main`. `sqlx` stores a checksum of every migration it ran and refuses to start when one has changed.
+- `20261205130000_rack_code_nocase.sql` rebuilds the `rack` table (with foreign keys off, so it runs outside sqlx's transaction: `-- no-transaction`). It keeps the existing data, so a development database needs no reseed. When a level has a rack code with whitespace, or two codes that differ only in ASCII case, it fails without changing anything and the server does not start: fix those codes, then start again.
 - Points in time are stored as UTC text in ISO 8601; see [data model: time](data-model.md#time).
 
 ## Crate names

@@ -238,6 +238,87 @@ fn validate_rejects_duplicate_rack_code_on_level() {
     ));
 }
 
+/// Checks that two racks on one level whose codes differ only in ASCII case
+/// are reported, so a code typed in any case finds one rack: `k01` next to
+/// `K01` on floor 3.
+#[test]
+fn validate_rejects_rack_code_on_level_in_other_case() {
+    let mut snapshot = test_building();
+    let mut copy = snapshot
+        .racks
+        .iter()
+        .find(|rack| rack.code == "K01")
+        .unwrap()
+        .clone();
+    copy.key = Key::new("f3-k01-lower");
+    copy.code = "k01".to_owned();
+    snapshot.racks.push(copy);
+
+    let result = snapshot.validate();
+
+    assert!(matches!(
+        result,
+        Err(SnapshotError::DuplicateCode { kind: "rack", .. })
+    ));
+}
+
+/// Checks that one rack code on different levels is accepted: display case
+/// `D01` on floor 2 renamed to `K01`, which floor 3 also has.
+#[test]
+fn validate_accepts_rack_code_on_other_level() {
+    let mut snapshot = test_building();
+    let display = snapshot
+        .racks
+        .iter_mut()
+        .find(|rack| rack.key.as_str() == "f2-d01")
+        .unwrap();
+    display.code = "K01".to_owned();
+
+    let result = snapshot.validate();
+
+    assert!(result.is_ok(), "{result:?}");
+}
+
+/// Checks that a rack code with whitespace, inside or around it, is
+/// rejected, so a typed code without whitespace finds the rack.
+#[test]
+fn validate_rejects_rack_code_with_whitespace() {
+    let codes = ["K 01", " K01", "K01 ", "K\t01"];
+
+    let results: Vec<bool> = codes
+        .into_iter()
+        .map(|code| {
+            let mut snapshot = test_building();
+            let rack = snapshot
+                .racks
+                .iter_mut()
+                .find(|rack| rack.code == "K01")
+                .unwrap();
+            rack.code = code.to_owned();
+            is_invalid_row(&snapshot.validate())
+        })
+        .collect();
+
+    assert_eq!(results, [true, true, true, true]);
+}
+
+/// Checks that an empty rack code is rejected, like the schema's
+/// `CHECK (code <> '')`: rack `K01` on floor 3 with code `""`.
+#[test]
+fn validate_rejects_empty_rack_code() {
+    let mut snapshot = test_building();
+    let rack = snapshot
+        .racks
+        .iter_mut()
+        .find(|rack| rack.code == "K01")
+        .unwrap();
+    rack.code = String::new();
+
+    let result = snapshot.validate();
+
+    assert!(is_invalid_row(&result), "{result:?}");
+}
+
 /// Checks that two aisles with one code on one level are reported.
 #[test]
 fn validate_rejects_duplicate_aisle_code_on_level() {

@@ -9,8 +9,8 @@
 #![allow(clippy::unwrap_used)]
 
 use core_types::{
-    Building, ConnectorKind, DoorType, Edge, EdgeKind, EdgeStatus, Key, Level, Node, NodeKind,
-    Ordinal, RouteProfile, Snapshot, Timestamp, VerticalConnector,
+    Building, Closure, ConnectorKind, DoorType, Edge, EdgeKind, EdgeStatus, Key, Level, Node,
+    NodeKind, Ordinal, RouteProfile, Snapshot, Timestamp, VerticalConnector,
 };
 use routing::{Graph, Route, RouteRequest, RouteResult, find_route};
 
@@ -325,6 +325,51 @@ pub fn at() -> Timestamp {
     Timestamp::parse("2026-12-07T10:00:00Z").unwrap()
 }
 
+/// Reads a moment in UTC.
+///
+/// # Arguments
+///
+/// * `text` - A UTC time such as `2026-12-07T10:00:00Z`.
+///
+/// # Returns
+///
+/// The timestamp.
+///
+/// # Panics
+///
+/// Panics if `text` is not a valid UTC timestamp.
+pub fn timestamp(text: &str) -> Timestamp {
+    Timestamp::parse(text).unwrap()
+}
+
+/// Builds a closure of edges on level `floor`, without a polygon.
+///
+/// # Arguments
+///
+/// * `key` - The key of the closure.
+/// * `edges` - The keys of the edges it lists.
+/// * `valid_from` - Its start, a UTC time such as `2026-12-07T09:00:00Z`.
+/// * `valid_to` - Its end, a UTC time after `valid_from`.
+///
+/// # Returns
+///
+/// The closure, with the reason "works".
+///
+/// # Panics
+///
+/// Panics if `valid_from` or `valid_to` is not a valid UTC timestamp.
+pub fn closure(key: &str, edges: &[&str], valid_from: &str, valid_to: &str) -> Closure {
+    Closure {
+        key: Key::new(key),
+        level: Key::new("floor"),
+        edges: edges.iter().map(|edge| Key::new(*edge)).collect(),
+        polygon: None,
+        reason: "works".to_owned(),
+        valid_from: timestamp(valid_from),
+        valid_to: timestamp(valid_to),
+    }
+}
+
 /// Turns texts into node keys.
 ///
 /// # Arguments
@@ -388,9 +433,49 @@ pub fn route_on(
         starts: &starts,
         goals: &goals,
         profile,
+        closures: &[],
         at: at(),
     };
     find_route(graph, &request)
+}
+
+/// Builds the graph of a snapshot and searches it with closures at a moment.
+///
+/// # Arguments
+///
+/// * `snapshot` - The building.
+/// * `starts` - The keys of the start nodes.
+/// * `goals` - The keys of the goal nodes.
+/// * `profile` - The route profile.
+/// * `closures` - The closures passed with the request.
+/// * `at` - The moment the route is walked, in UTC.
+///
+/// # Returns
+///
+/// The result of `find_route`.
+///
+/// # Panics
+///
+/// Panics if the graph cannot be built from the snapshot.
+pub fn route_with_closures(
+    snapshot: &Snapshot,
+    starts: &[&str],
+    goals: &[&str],
+    profile: &RouteProfile,
+    closures: &[Closure],
+    at: Timestamp,
+) -> RouteResult {
+    let graph = Graph::from_snapshot(snapshot).unwrap();
+    let starts = node_keys(starts);
+    let goals = node_keys(goals);
+    let request = RouteRequest {
+        starts: &starts,
+        goals: &goals,
+        profile,
+        closures,
+        at,
+    };
+    find_route(&graph, &request)
 }
 
 /// Returns the route of a [`RouteResult::Found`].
@@ -434,6 +519,42 @@ pub fn expect_blocked(result: RouteResult) -> (Route, Vec<String>) {
     };
     let blocking = blocking.iter().map(ToString::to_string).collect();
     (fallback, blocking)
+}
+
+/// Returns the closures of a [`RouteResult::Closed`].
+///
+/// # Arguments
+///
+/// * `result` - The result of a search.
+///
+/// # Returns
+///
+/// The texts of the closure keys, in the order the router gave them
+/// (walking order).
+///
+/// # Panics
+///
+/// Panics if `result` is not `Closed`.
+pub fn expect_closed(result: RouteResult) -> Vec<String> {
+    let RouteResult::Closed { closures } = result else {
+        panic!("expected a closed route, got {result:?}");
+    };
+    closures.iter().map(ToString::to_string).collect()
+}
+
+/// Returns node keys as sorted text, to compare sets of nodes.
+///
+/// # Arguments
+///
+/// * `nodes` - The node keys, in any order.
+///
+/// # Returns
+///
+/// The texts of the keys, sorted, duplicates kept.
+pub fn sorted_nodes(nodes: &[Key<Node>]) -> Vec<&str> {
+    let mut texts: Vec<&str> = nodes.iter().map(Key::as_str).collect();
+    texts.sort_unstable();
+    texts
 }
 
 /// Returns the node keys of a route as text.

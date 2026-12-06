@@ -14,47 +14,12 @@ mod common;
 
 use common::at;
 use common::generated::{Case, build_case, case_spec};
+use common::reference::dijkstra_cost_s;
 use proptest::prelude::*;
 use routing::{Graph, RouteRequest, RouteResult, find_route};
 
 /// Relative tolerance between the A* and the Dijkstra cost.
 const RELATIVE_TOLERANCE: f64 = 1e-9;
-
-/// Finds the cheapest cost from any start to any goal with plain Dijkstra.
-///
-/// # Arguments
-///
-/// * `arcs` - For each node, the nodes it leads to and the cost in seconds.
-/// * `starts` - The start nodes; each starts at cost 0.
-/// * `goals` - The goal nodes.
-///
-/// # Returns
-///
-/// The lowest cost in seconds, or `None` if no goal can be reached.
-fn dijkstra_cost_s(arcs: &[Vec<(usize, f64)>], starts: &[usize], goals: &[usize]) -> Option<f64> {
-    let mut costs_s = vec![f64::INFINITY; arcs.len()];
-    let mut is_done = vec![false; arcs.len()];
-    for &start in starts {
-        costs_s[start] = 0.0;
-    }
-    loop {
-        let next = (0..arcs.len())
-            .filter(|&node| !is_done[node] && costs_s[node].is_finite())
-            .min_by(|&a, &b| costs_s[a].total_cmp(&costs_s[b]));
-        let Some(node) = next else {
-            break;
-        };
-        is_done[node] = true;
-        for &(to, cost_s) in &arcs[node] {
-            costs_s[to] = costs_s[to].min(costs_s[node] + cost_s);
-        }
-    }
-    goals
-        .iter()
-        .map(|&goal| costs_s[goal])
-        .filter(|cost_s| cost_s.is_finite())
-        .min_by(f64::total_cmp)
-}
 
 /// Runs the router on a case.
 ///

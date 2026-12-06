@@ -4,17 +4,33 @@
 //! See `docs/routing.md` ("Testing": a step in a corridor blocks the
 //! wheelchair profile, a parallel ramp lifts that), `docs/data-model.md`
 //! ("Vertical connections") and `docs/development.md` ("Test data": the ramp
-//! next to the step). The full suite on the test building is issue #14.
+//! next to the step, the mezzanine without its ramp, the elevator stop on the
+//! mezzanine). The full suite on the test building is issue #14.
 
 #![allow(clippy::unwrap_used)]
 
 mod common;
 
 use common::{
-    assert_cost, edge, expect_blocked, expect_found, profile_named, route_edges, route_in,
-    route_nodes, test_building,
+    assert_cost, corridor, edge, expect_blocked, expect_found, profile_named, route_edges,
+    route_in, route_nodes, stop, test_building,
 };
-use core_types::{Edge, EdgeKind};
+use core_types::{Edge, EdgeKind, Snapshot};
+
+/// Reads the test building without the ramp `f3-mezzanine-ramp`, the only
+/// step-free way onto the mezzanine.
+///
+/// # Returns
+///
+/// The validated variant.
+fn mezzanine_without_ramp() -> Snapshot {
+    let mut snapshot = test_building();
+    snapshot
+        .edges
+        .retain(|edge| edge.key.as_str() != "f3-mezzanine-ramp");
+    snapshot.validate().unwrap();
+    snapshot
+}
 
 /// Checks that a wheelchair reaches the mezzanine stacks by the lift to
 /// floor 3 and the ramp, and what that costs at 1.0 m/s.
@@ -183,4 +199,104 @@ fn find_route_takes_wheelchair_over_ramp_next_to_step() {
         ]
     );
     assert_cost(route.cost_s, 12.5);
+}
+
+/// Checks that without its ramp the mezzanine stacks are `Blocked` for a
+/// wheelchair from the lift on floor 3: the elevator skips 3.5, and the
+/// stairs from floor 3 to the mezzanine are the edge reported.
+///
+/// The fallback walks at 1.0 m/s: corridors 1 m, 5 m, 6 m, 1 m, 1 m, 12 m and
+/// 7 m on floor 3; stairs 4.3 s/m from 10.5 m to 11.3 m; corridors √5 m and
+/// √65 m on the mezzanine. Down the lift to the stairs on floor 2 or up to
+/// those on floor 4 costs a 28.05 s ride before any stairs.
+#[test]
+fn find_route_blocks_wheelchair_to_mezzanine_without_ramp() {
+    let snapshot = mezzanine_without_ramp();
+    let wheelchair = profile_named(&snapshot, "wheelchair");
+    let expected_s = 33.0 + 4.3 * 0.8 + 5_f64.sqrt() + 65_f64.sqrt();
+
+    let (fallback, blocking) = expect_blocked(route_in(
+        &snapshot,
+        &["f3-lift"],
+        &["m-stacks"],
+        &wheelchair,
+    ));
+
+    assert_eq!(
+        (route_nodes(&fallback), blocking),
+        (
+            vec![
+                "f3-lift",
+                "f3-ramp",
+                "f3-west",
+                "f3-k-head",
+                "f3-head",
+                "f3-l-head",
+                "f3-east",
+                "f3-stairs",
+                "m-stairs",
+                "m-ramp",
+                "m-stacks",
+            ],
+            vec!["stairs-3-m".to_owned()]
+        )
+    );
+    assert_cost(fallback.cost_s, expected_s);
+}
+
+/// Checks that an elevator stop on the mezzanine gives a wheelchair a route
+/// to the stacks again, without the ramp: one ride from floor 2 that passes
+/// the stop on floor 3.
+///
+/// The lift gets a stop `m-lift` at (2, 9) on the mezzanine, between its
+/// stops on floors 3 and 4, so `lift-3-4` becomes `lift-3-m` and `lift-m-4`
+/// (one chain of elevator edges), and a corridor to the stacks. At 1.0 m/s,
+/// no elevator penalty: automatic door 3 m + 2 s; corridors 10 m and 6 m;
+/// ride from floor 2 (7.0 m) to the mezzanine (11.3 m): 20 s + 2.3 s/m ×
+/// 4.3 m; corridor √101 m.
+#[test]
+fn find_route_takes_wheelchair_to_mezzanine_over_lift_stop() {
+    let mut snapshot = mezzanine_without_ramp();
+    snapshot
+        .edges
+        .retain(|edge| edge.key.as_str() != "lift-3-4");
+    snapshot
+        .nodes
+        .push(stop("m-lift", "mezzanine", 2.0, 9.0, "lift"));
+    for (key, from_node, to_node) in [
+        ("lift-3-m", "f3-lift", "m-lift"),
+        ("lift-m-4", "m-lift", "f4-lift"),
+    ] {
+        snapshot.edges.push(Edge {
+            width_m: 1.1,
+            ..edge(key, EdgeKind::Elevator, from_node, to_node)
+        });
+    }
+    snapshot
+        .edges
+        .push(corridor("m-lift-stacks", "m-lift", "m-stacks"));
+    snapshot.validate().unwrap();
+    let wheelchair = profile_named(&snapshot, "wheelchair");
+    let expected_s = (3.0 + 2.0) + 10.0 + 6.0 + (20.0 + 2.3 * 4.3) + 101_f64.sqrt();
+
+    let route = expect_found(route_in(
+        &snapshot,
+        &["f2-entrance"],
+        &["m-stacks"],
+        &wheelchair,
+    ));
+
+    assert_eq!(
+        route_nodes(&route),
+        [
+            "f2-entrance",
+            "f2-lobby",
+            "f2-west",
+            "f2-lift",
+            "f3-lift",
+            "m-lift",
+            "m-stacks",
+        ]
+    );
+    assert_cost(route.cost_s, expected_s);
 }

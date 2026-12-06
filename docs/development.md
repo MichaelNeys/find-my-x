@@ -151,8 +151,8 @@ Why JSON fixtures instead of hand-written `.sql` files:
 
 A variation of the test building does not need its own file: a test loads `test-building.json` and changes the snapshot in memory before it routes. The planned variants for the router tests in phase 2 ([routing: testing](routing.md#testing)):
 
-- **Mezzanine without its ramp:** remove the edge `f3-mezzanine-ramp`. The elevator skips 3.5, so a wheelchair can no longer reach rack Z01.
-- **Elevator stop on the mezzanine:** add a `connector` node of `lift` on `mezzanine` at (2, 9), the elevator's position on every floor, with elevator edges to the stops on 3 and 4.
+- **Mezzanine without its ramp:** remove the edge `f3-mezzanine-ramp`. The elevator skips 3.5, so a wheelchair has no accessible route to rack Z01: the result is `Blocked`, with the profile fallback over the stairs `stairs-3-m` ([routing: when no accessible route exists](routing.md#when-no-accessible-route-exists)), not `Unreachable`.
+- **Elevator stop on the mezzanine:** on top of the variant above, add a `connector` node `m-lift` of `lift` on `mezzanine` at (2, 9), the elevator's position on every floor. Replace the elevator edge `lift-3-4` by `lift-3-m` (floor 3 to `m-lift`) and `lift-m-4` (`m-lift` to floor 4), so the elevator edges stay one chain between consecutive stops ([routing: elevator rides](routing.md#cost-function)), and add a corridor `m-lift-stacks` from `m-lift` to `m-stacks`, so the stop is not a dead end.
 - **Ramp next to the step:** add a `ramp` edge parallel to `f2-step`. The display case D01 behind the step is deliberately unreachable by wheelchair in the base building, so this variant shows the ramp lifting that.
 
 A separate fixture is only worth it for a building that differs throughout.

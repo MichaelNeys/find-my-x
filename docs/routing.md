@@ -216,7 +216,7 @@ A `Graph` is built once per snapshot and holds every edge; profiles and closures
 
 The router is built and tested first on a hand-made test building (phase 2). Minimum test cases:
 
-- a wheelchair route to 3.5 fails without an elevator stop or ramp, and succeeds with either;
+- a wheelchair route to 3.5 gives `Blocked` (the fallback over the stairs) without an elevator stop or ramp, and `Found` with either;
 - a step in a corridor blocks the wheelchair profile; a parallel ramp lifts that;
 - with several access points, the nearest one wins;
 - an active closure reroutes the path; from `valid_to` on it no longer does;

@@ -10,7 +10,7 @@ A floor is drawn fully dynamically as **SVG** from the database. Svelte componen
 - **Zones** (main aisle, stairwell) as polygons. They help with drawing and with proposing nodes automatically.
 - **The graph as a separate layer** that can be toggled: nodes as circles, edges as lines, inaccessible edges dashed.
 
-Zoom and pan are a single `viewBox` in metres. See [ADR 0005](adr/0005-svg-floor-plan.md) for SVG versus canvas.
+Zoom and pan are a single `viewBox` in metres. SVG's y axis points down and the plan's points up ([data model](data-model.md#design-rules)), so the map flips y once for the whole plan; otherwise left and right in the directions would be mirrored. See [ADR 0005](adr/0005-svg-floor-plan.md) for SVG versus canvas.
 
 ## Features
 

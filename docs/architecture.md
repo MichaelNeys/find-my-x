@@ -82,6 +82,8 @@ sequenceDiagram
     P->>W: route(starts, goals, profile, closures, at)
     alt Found
         W-->>P: route (node sequence)
+        P->>W: directions(snapshot, route, at)
+        W-->>P: steps
         P-->>B: route on the map, step by step
     else Blocked
         W-->>P: fallback route + blocking edges

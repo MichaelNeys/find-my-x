@@ -22,7 +22,7 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Connector node | `node` with `kind = connector` | A stop of a stairwell, elevator or ramp on one level; `connector_id` says which |
 | Edge | `edge` | Connection between two nodes with physical properties |
 | Corridor, aisle | `edge` with `kind = corridor` | Ordinary walkable connection |
-| Step | `edge` with `kind = step` | Small step(s) within one floor |
+| Step | `edge` with `kind = step` | Small step(s) within one floor; not a [direction step](routing.md#from-node-sequence-to-directions) |
 | Stairs | `edge` with `kind = stairs` | Stairs between levels |
 | Ramp | `edge` with `kind = ramp` | Sloped connection, within or between levels |
 | Elevator | `edge` with `kind = elevator` | Connection between the stops of one elevator |
@@ -40,6 +40,9 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Start error | `StartError` | Why a manual entry gives no start: `UnknownRack` when no active rack has that code on that floor |
 | Route | `Route` | A path the router found: `nodes` and `edges` in walking order, and its total cost `cost_s` in seconds |
 | Route result | `RouteResult` | Outcome of a search: `Found` with a route; `Blocked` when the profile allows no route, with a `fallback` route that ignores the profile's exclusions and the `blocking` edges on it; `Closed` when only a route through active closures (`closure` rows) exists, with those `closures` and no route; or `Unreachable`, also when only an edge with `status = closed` is in the way |
+| Direction step | `DirectionStep` (in `core`), from `directions` | One instruction of the directions: `Walk` (merged straight segments, distance and landmarks passed), `Turn` (slight, plain or sharp left or right, by the signed turn angle), `ChangeLevel` (stairs, elevator or ramp to a level) or `Arrive` (the racks at the goal node, with their side); not the `step` edge kind |
+| Landmark | `Landmark` | A node on the route with a `label` or a QR code that is not retired; named in a direction step so the visitor can check the way |
+| Directions error | `DirectionsError` | Why a route gives no directions: `UnknownNode`, `UnknownLevel`, `UnknownEdge` or `NotVerticalEdge` (a level-changing edge that is not stairs, elevator or ramp) |
 | Profile fallback | — | The router's second search ([routing](routing.md#when-no-accessible-route-exists)): ignores the profile's exclusions, active closures still apply; a path gives `Blocked` |
 | Closure fallback | — | The router's third search ([routing](routing.md#when-no-accessible-route-exists)): ignores the profile's exclusions and the active closures, `status = closed` still applies; a path gives `Closed` |
 | Closure | `closure` | Temporarily unusable edges or zones (works, exhibition) |

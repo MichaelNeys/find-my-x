@@ -215,9 +215,10 @@ impl StepBuilder {
     /// Adds a segment that changes the level, over a vertical edge.
     ///
     /// The walk in progress ends where the connector is entered, and the
-    /// heading starts afresh after it. When the step before is a level
-    /// change over an edge of the same kind, the run goes on and that step
-    /// now ends on `level`.
+    /// heading starts afresh after it; a walk of 0 m directly after a level
+    /// change is left out. When the step before is then a level change over
+    /// an edge of the same kind, the run goes on and that step now ends on
+    /// `level`.
     ///
     /// # Arguments
     ///
@@ -244,7 +245,14 @@ impl StepBuilder {
             }
         };
         let walk = self.walk.take();
-        self.end_walk(walk);
+        let after_level_change =
+            matches!(self.steps.last(), Some(DirectionStep::ChangeLevel { .. }));
+        let is_zero_m = walk
+            .as_ref()
+            .is_some_and(|(distance_m, _)| *distance_m == 0.0);
+        if !(after_level_change && is_zero_m) {
+            self.end_walk(walk);
+        }
         self.heading = None;
         let step = DirectionStep::ChangeLevel {
             connector,
@@ -253,7 +261,7 @@ impl StepBuilder {
             level_name: level.name.clone(),
         };
         // Every walked segment leaves a walk, so a level change as the last
-        // step means the previous segment changed the level too.
+        // step means only level changes and 0 m walks lie between the two.
         let continues_run = matches!(
             self.steps.last(),
             Some(DirectionStep::ChangeLevel { connector: last, .. }) if *last == connector

@@ -69,9 +69,13 @@ pub enum DirectionsError {
 /// [`DirectionStep::ChangeLevel`] to the level of the last node of the run;
 /// a run is split where the edge kind changes, so stairs directly followed
 /// by an elevator give two steps, each to the level at the end of its part.
-/// A walk of 0 m directly between two level changes is left out, so level
-/// changes of one kind on both sides of it merge into one run, and of
-/// different kinds become two adjacent steps.
+/// A walk of 0 m is never given, wherever it falls, and the landmarks it
+/// would pass are left out with it. Between two level changes, changes of
+/// one kind on both sides of it merge into one run, and of different kinds
+/// become two adjacent steps. At the start or before the arrival it is
+/// simply left out, so a route can begin with a level change and end with a
+/// level change directly followed by [`DirectionStep::Arrive`]. A route
+/// whose only walking is 0 m gives only [`DirectionStep::Arrive`].
 /// Its connector is the kind of the level-changing edges in
 /// `route.edges`: a `stairs`, `elevator` or `ramp` edge gives
 /// [`ConnectorKind::Stairs`](core_types::ConnectorKind::Stairs),

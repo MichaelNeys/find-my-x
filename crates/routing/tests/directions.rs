@@ -922,6 +922,52 @@ fn directions_keeps_walk_between_same_kind_level_changes() {
     );
 }
 
+/// Checks that a walk of 0 m at the start is left out: from `start` on the
+/// spot of stairs stop s0 (10, 0), the first step is the level change, then
+/// the 6 m walk on `first` to b (10, 6).
+#[test]
+fn directions_drops_zero_length_walk_before_first_level_change() {
+    let mut snapshot = stairs_snapshot();
+    snapshot.nodes.push(junction("start", "ground", 10.0, 0.0));
+    snapshot.nodes.push(junction("b", "first", 10.0, 6.0));
+    snapshot.edges.push(corridor("start-s0", "start", "s0"));
+    snapshot.edges.push(corridor("s1-b", "s1", "b"));
+    snapshot.validate().unwrap();
+
+    let steps = directions_through(&snapshot, &["start", "s0", "s1", "b"]).unwrap();
+
+    assert_steps(
+        &steps,
+        &[
+            change_level(ConnectorKind::Stairs, "first", 1.0, "first"),
+            walk(6.0, Vec::new()),
+            arrive(Vec::new()),
+        ],
+    );
+}
+
+/// Checks that a walk of 0 m before the arrival is left out: after the
+/// stairs to `first`, the goal b lies on the spot of stop s1 (10, 0), so
+/// the level change is directly followed by the arrival.
+#[test]
+fn directions_drops_zero_length_walk_after_last_level_change() {
+    let mut snapshot = stairs_snapshot();
+    snapshot.nodes.push(junction("b", "first", 10.0, 0.0));
+    snapshot.edges.push(corridor("s1-b", "s1", "b"));
+    snapshot.validate().unwrap();
+
+    let steps = directions_through(&snapshot, &["a", "s0", "s1", "b"]).unwrap();
+
+    assert_steps(
+        &steps,
+        &[
+            walk(10.0, Vec::new()),
+            change_level(ConnectorKind::Stairs, "first", 1.0, "first"),
+            arrive(Vec::new()),
+        ],
+    );
+}
+
 // --- Landmarks -------------------------------------------------------------
 
 /// Checks that nodes with a label or a QR code inside a walk are its
@@ -1155,6 +1201,42 @@ fn directions_gives_only_arrive_for_one_node_route() {
         &steps,
         &[arrive(vec![arrival_rack("t01", "T01", Some("south"))])],
     );
+}
+
+/// Checks that a route whose only walking is 0 m gives only the arrival:
+/// a and b lie on one spot of one level.
+#[test]
+fn directions_gives_only_arrive_for_zero_length_route() {
+    let snapshot = flat_snapshot(
+        vec![
+            junction("a", "floor", 0.0, 0.0),
+            junction("b", "floor", 0.0, 0.0),
+        ],
+        corridors_along(&["a", "b"]),
+    );
+
+    let steps = directions_through(&snapshot, &["a", "b"]).unwrap();
+
+    assert_steps(&steps, &[arrive(Vec::new())]);
+}
+
+/// Checks that the landmarks a 0 m walk would pass are dropped with it:
+/// the labelled node m lies on the spot of a and b, so the route gives only
+/// the arrival.
+#[test]
+fn directions_drops_landmarks_of_zero_length_walk() {
+    let snapshot = flat_snapshot(
+        vec![
+            junction("a", "floor", 0.0, 0.0),
+            labelled(junction("m", "floor", 0.0, 0.0), "Pillar"),
+            junction("b", "floor", 0.0, 0.0),
+        ],
+        corridors_along(&["a", "m", "b"]),
+    );
+
+    let steps = directions_through(&snapshot, &["a", "m", "b"]).unwrap();
+
+    assert_steps(&steps, &[arrive(Vec::new())]);
 }
 
 // --- Errors ----------------------------------------------------------------

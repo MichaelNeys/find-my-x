@@ -103,6 +103,14 @@ pub async fn connect(url: &str) -> Result<SqlitePool, DatabaseError> {
         .await
         .map_err(DatabaseError::Connect)?;
 
+    // A migration with `-- no-transaction` (such as
+    // `20261205130000_rack_code_nocase.sql`) switches foreign keys off and
+    // opens its own transaction. If it fails, its connection is left inside
+    // that transaction with foreign keys off, so the pool must not be reused:
+    // it is dropped with the error here, which rolls the transaction back, and
+    // the server and `seed` exit on it. This note lives here and not in the
+    // migration, because sqlx checksums each migration file and an edited,
+    // already applied file no longer matches.
     MIGRATOR.run(&pool).await?;
     Ok(pool)
 }

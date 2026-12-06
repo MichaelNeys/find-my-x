@@ -152,8 +152,9 @@ impl Search {
 /// excludes `step` edges unless `allow_steps`, `stairs` edges unless
 /// `allow_stairs`, edges of any kind whose `slope_pct` is above
 /// `max_slope_pct` and edges whose `width_m` is below `min_width_m`; a slope
-/// or width exactly at the threshold is allowed. An elevator ride is excluded when one of the elevator edges it
-/// passes is closed, under an active closure or excluded.
+/// or width exactly at the threshold is allowed. An elevator ride is
+/// excluded when one of the elevator edges it passes is closed, under an
+/// active closure or excluded.
 ///
 /// A start or goal key that is not a node of `graph` is skipped; the other
 /// starts and goals are searched as usual.

@@ -4,9 +4,13 @@
 //! function on the snapshot; after a scan or a manual entry the caller finds
 //! a new route and asks for its directions again.
 
-use core_types::{DirectionStep, Edge, Key, Level, Node, Snapshot, Timestamp};
+use core_types::{
+    ArrivalRack, DirectionStep, Edge, Key, Landmark, Level, Node, Snapshot, Timestamp,
+    TurnDirection,
+};
 
 use crate::route::Route;
+use crate::window::is_active;
 
 /// The largest turn angle, in degrees, that still counts as straight on.
 pub const STRAIGHT_MAX_DEG: f64 = 20.0;
@@ -124,6 +128,286 @@ pub fn directions(
     route: &Route,
     at: Timestamp,
 ) -> Result<Vec<DirectionStep>, DirectionsError> {
-    let _ = (snapshot, route, at);
-    todo!("implemented by the implementer agent")
+    let nodes = route_nodes(snapshot, route)?;
+    let edges = route_edges(snapshot, route)?;
+    let mut steps = StepBuilder::default();
+    for (pair, _edge) in nodes.windows(2).zip(&edges) {
+        if let [(from, _), (to, _)] = pair {
+            steps.walk_segment(snapshot, from, to, at);
+        }
+    }
+    let racks = nodes
+        .last()
+        .map(|(goal, _)| arrival_racks(snapshot, &goal.key, at))
+        .unwrap_or_default();
+    Ok(steps.finish(racks))
+}
+
+/// The steps of a route while they are being built, in walking order.
+#[derive(Debug, Default)]
+struct StepBuilder {
+    /// The finished steps.
+    steps: Vec<DirectionStep>,
+    /// The walk in progress, if any: its planar length in metres and the
+    /// landmarks passed so far.
+    walk: Option<(f64, Vec<Landmark>)>,
+    /// The direction of the last segment with a planar length, as (dx, dy)
+    /// in metres; `None` at the start and after a level change.
+    heading: Option<(f64, f64)>,
+}
+
+impl StepBuilder {
+    /// Adds a segment walked on one level, from one route node to the next.
+    ///
+    /// A turn above [`STRAIGHT_MAX_DEG`] at `from` ends the walk in progress
+    /// and starts a new one; otherwise `from` is passed inside the walk. A
+    /// segment of zero planar length keeps the heading from before it.
+    ///
+    /// # Arguments
+    ///
+    /// * `snapshot` - The building, for the landmarks.
+    /// * `from` - The node the segment starts at.
+    /// * `to` - The node the segment ends at.
+    /// * `at` - The moment the route is walked, in UTC.
+    ///
+    /// # Postconditions
+    ///
+    /// * A walk is in progress and its length grew by the planar length of
+    ///   the segment.
+    fn walk_segment(&mut self, snapshot: &Snapshot, from: &Node, to: &Node, at: Timestamp) {
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let length_m = dx.hypot(dy);
+        let heading = (length_m > 0.0).then_some((dx, dy));
+        let turn = match (self.heading, heading) {
+            (Some(incoming), Some(outgoing)) => turn_between(incoming, outgoing),
+            _ => None,
+        };
+        let (distance_m, passes) = match (turn, self.walk.take()) {
+            (Some((direction, angle_deg)), walk) => {
+                self.end_walk(walk);
+                self.steps.push(DirectionStep::Turn {
+                    direction,
+                    angle_deg,
+                    at: landmark(snapshot, from, at),
+                });
+                (0.0, Vec::new())
+            }
+            (None, Some((distance_m, mut passes))) => {
+                passes.extend(landmark(snapshot, from, at));
+                (distance_m, passes)
+            }
+            // The node a walk starts at is never one of its landmarks.
+            (None, None) => (0.0, Vec::new()),
+        };
+        self.walk = Some((distance_m + length_m, passes));
+        if heading.is_some() {
+            self.heading = heading;
+        }
+    }
+
+    /// Adds a finished walk as a step.
+    ///
+    /// # Arguments
+    ///
+    /// * `walk` - The walk: its planar length in metres and the landmarks
+    ///   passed; `None` adds nothing.
+    fn end_walk(&mut self, walk: Option<(f64, Vec<Landmark>)>) {
+        if let Some((distance_m, passes)) = walk {
+            self.steps.push(DirectionStep::Walk { distance_m, passes });
+        }
+    }
+
+    /// Returns the steps, ending the walk in progress and adding the arrival.
+    ///
+    /// # Arguments
+    ///
+    /// * `racks` - The racks at the goal node, for the arrival.
+    ///
+    /// # Returns
+    ///
+    /// The steps in walking order, the last one [`DirectionStep::Arrive`].
+    fn finish(mut self, racks: Vec<ArrivalRack>) -> Vec<DirectionStep> {
+        let walk = self.walk.take();
+        self.end_walk(walk);
+        self.steps.push(DirectionStep::Arrive { racks });
+        self.steps
+    }
+}
+
+/// Returns the nodes of a route with their levels, in walking order.
+///
+/// # Arguments
+///
+/// * `snapshot` - The building.
+/// * `route` - The route.
+///
+/// # Returns
+///
+/// Each route node with its level.
+///
+/// # Errors
+///
+/// * [`DirectionsError::UnknownNode`] or [`DirectionsError::UnknownLevel`]
+///   for the first route node, in walking order, that is not in `snapshot`
+///   or whose level is not.
+fn route_nodes<'a>(
+    snapshot: &'a Snapshot,
+    route: &Route,
+) -> Result<Vec<(&'a Node, &'a Level)>, DirectionsError> {
+    route
+        .nodes
+        .iter()
+        .map(|key| {
+            let node = snapshot
+                .nodes
+                .iter()
+                .find(|node| node.key == *key)
+                .ok_or_else(|| DirectionsError::UnknownNode { node: key.clone() })?;
+            let level = snapshot
+                .levels
+                .iter()
+                .find(|level| level.key == node.level)
+                .ok_or_else(|| DirectionsError::UnknownLevel {
+                    node: key.clone(),
+                    level: node.level.clone(),
+                })?;
+            Ok((node, level))
+        })
+        .collect()
+}
+
+/// Returns the edges of a route, in walking order.
+///
+/// # Arguments
+///
+/// * `snapshot` - The building.
+/// * `route` - The route.
+///
+/// # Returns
+///
+/// Each route edge.
+///
+/// # Errors
+///
+/// * [`DirectionsError::UnknownEdge`] for the first route edge, in walking
+///   order, that is not in `snapshot`.
+fn route_edges<'a>(
+    snapshot: &'a Snapshot,
+    route: &Route,
+) -> Result<Vec<&'a Edge>, DirectionsError> {
+    route
+        .edges
+        .iter()
+        .map(|key| {
+            snapshot
+                .edges
+                .iter()
+                .find(|edge| edge.key == *key)
+                .ok_or_else(|| DirectionsError::UnknownEdge { edge: key.clone() })
+        })
+        .collect()
+}
+
+/// Returns the turn from one heading to the next, unless it is straight on.
+///
+/// # Arguments
+///
+/// * `incoming` - The heading before the node, as (dx, dy) in metres; not
+///   of zero length.
+/// * `outgoing` - The heading after the node, as (dx, dy) in metres; not of
+///   zero length.
+///
+/// # Returns
+///
+/// The turn class and the signed angle in degrees in (-180, 180], positive
+/// to the left; `None` when the angle is at most [`STRAIGHT_MAX_DEG`].
+fn turn_between(incoming: (f64, f64), outgoing: (f64, f64)) -> Option<(TurnDirection, f64)> {
+    let cross = incoming.0 * outgoing.1 - incoming.1 * outgoing.0;
+    let dot = incoming.0 * outgoing.0 + incoming.1 * outgoing.1;
+    let mut angle_deg = cross.atan2(dot).to_degrees();
+    // A U-turn with a cross product of -0.0 gives -180, outside (-180, 180].
+    if angle_deg <= -180.0 {
+        angle_deg = 180.0;
+    }
+    let size_deg = angle_deg.abs();
+    let left = angle_deg > 0.0;
+    let direction = if size_deg <= STRAIGHT_MAX_DEG {
+        return None;
+    } else if size_deg <= SLIGHT_MAX_DEG {
+        if left {
+            TurnDirection::SlightLeft
+        } else {
+            TurnDirection::SlightRight
+        }
+    } else if size_deg < SHARP_MIN_DEG {
+        if left {
+            TurnDirection::Left
+        } else {
+            TurnDirection::Right
+        }
+    } else if left {
+        TurnDirection::SharpLeft
+    } else {
+        TurnDirection::SharpRight
+    };
+    Some((direction, angle_deg))
+}
+
+/// Returns a node as a landmark, if a visitor can recognise it.
+///
+/// # Arguments
+///
+/// * `snapshot` - The building, with its QR codes.
+/// * `node` - The node.
+/// * `at` - The moment the route is walked, in UTC.
+///
+/// # Returns
+///
+/// The landmark with the node's label and the codes of the QR codes that
+/// point to it and are not retired at `at`, in snapshot order; `None` when
+/// it has neither a label nor such a code.
+fn landmark(snapshot: &Snapshot, node: &Node, at: Timestamp) -> Option<Landmark> {
+    let qr_codes: Vec<String> = snapshot
+        .qr_codes
+        .iter()
+        .filter(|qr_code| qr_code.node.as_ref() == Some(&node.key))
+        .filter(|qr_code| qr_code.retired_at.is_none_or(|retired_at| retired_at > at))
+        .map(|qr_code| qr_code.code.clone())
+        .collect();
+    (node.label.is_some() || !qr_codes.is_empty()).then(|| Landmark {
+        node: node.key.clone(),
+        label: node.label.clone(),
+        qr_codes,
+    })
+}
+
+/// Returns the racks a visitor reaches at the goal node.
+///
+/// # Arguments
+///
+/// * `snapshot` - The building, with its racks and access points.
+/// * `goal` - The goal node.
+/// * `at` - The moment the route is walked, in UTC.
+///
+/// # Returns
+///
+/// Every rack active at `at` with `goal` as an access point, with that
+/// access point's label as its side, in snapshot order.
+fn arrival_racks(snapshot: &Snapshot, goal: &Key<Node>, at: Timestamp) -> Vec<ArrivalRack> {
+    snapshot
+        .racks
+        .iter()
+        .filter(|rack| is_active(rack.valid_from, rack.valid_to, at))
+        .filter_map(|rack| {
+            let access = snapshot
+                .rack_accesses
+                .iter()
+                .find(|access| access.rack == rack.key && access.node == *goal)?;
+            Some(ArrivalRack {
+                rack: rack.key.clone(),
+                code: rack.code.clone(),
+                side: access.label.clone(),
+            })
+        })
+        .collect()
 }

@@ -5,8 +5,8 @@
 //! a new route and asks for its directions again.
 
 use core_types::{
-    ArrivalRack, DirectionStep, Edge, Key, Landmark, Level, Node, Snapshot, Timestamp,
-    TurnDirection,
+    ArrivalRack, ConnectorKind, DirectionStep, Edge, EdgeKind, Key, Landmark, Level, Node,
+    Snapshot, Timestamp, TurnDirection,
 };
 
 use crate::route::Route;
@@ -131,9 +131,13 @@ pub fn directions(
     let nodes = route_nodes(snapshot, route)?;
     let edges = route_edges(snapshot, route)?;
     let mut steps = StepBuilder::default();
-    for (pair, _edge) in nodes.windows(2).zip(&edges) {
-        if let [(from, _), (to, _)] = pair {
-            steps.walk_segment(snapshot, from, to, at);
+    for (pair, edge) in nodes.windows(2).zip(&edges) {
+        if let [(from, _), (to, to_level)] = pair {
+            if from.level == to.level {
+                steps.walk_segment(snapshot, from, to, at);
+            } else {
+                steps.change_level(edge, to_level)?;
+            }
         }
     }
     let racks = nodes
@@ -203,6 +207,59 @@ impl StepBuilder {
         if heading.is_some() {
             self.heading = heading;
         }
+    }
+
+    /// Adds a segment that changes the level, over a vertical edge.
+    ///
+    /// The walk in progress ends where the connector is entered, and the
+    /// heading starts afresh after it. When the step before is a level
+    /// change over an edge of the same kind, the run goes on and that step
+    /// now ends on `level`.
+    ///
+    /// # Arguments
+    ///
+    /// * `edge` - The route edge between the two nodes.
+    /// * `level` - The level of the node the segment ends at.
+    ///
+    /// # Errors
+    ///
+    /// * [`DirectionsError::NotVerticalEdge`] when `edge` is not a `stairs`,
+    ///   `elevator` or `ramp` edge.
+    ///
+    /// # Postconditions
+    ///
+    /// * No walk is in progress and the heading is unknown.
+    fn change_level(&mut self, edge: &Edge, level: &Level) -> Result<(), DirectionsError> {
+        let connector = match edge.kind {
+            EdgeKind::Stairs => ConnectorKind::Stairs,
+            EdgeKind::Elevator => ConnectorKind::Elevator,
+            EdgeKind::Ramp => ConnectorKind::Ramp,
+            EdgeKind::Corridor | EdgeKind::Door | EdgeKind::Step => {
+                return Err(DirectionsError::NotVerticalEdge {
+                    edge: edge.key.clone(),
+                });
+            }
+        };
+        let walk = self.walk.take();
+        self.end_walk(walk);
+        self.heading = None;
+        let step = DirectionStep::ChangeLevel {
+            connector,
+            level: level.key.clone(),
+            ordinal: level.ordinal,
+            level_name: level.name.clone(),
+        };
+        // Every walked segment leaves a walk, so a level change as the last
+        // step means the previous segment changed the level too.
+        let continues_run = matches!(
+            self.steps.last(),
+            Some(DirectionStep::ChangeLevel { connector: last, .. }) if *last == connector
+        );
+        if continues_run {
+            self.steps.pop();
+        }
+        self.steps.push(step);
+        Ok(())
     }
 
     /// Adds a finished walk as a step.

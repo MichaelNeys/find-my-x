@@ -26,9 +26,9 @@ Build the router on test data first, then the editor: that shows early whether t
 - [x] A\* with route profiles and multiple goals
 - [x] Closures and temporary placements
 - [x] Directions
-- [ ] Unit tests on the test building
+- [x] Unit tests on the test building
 
-*Done when:* a wheelchair route to 3.5 fails without an elevator stop or ramp and succeeds with either, and a step in a corridor blocks the wheelchair profile.
+*Done when:* a wheelchair route to 3.5 has no accessible route (`Blocked`, the fallback over the stairs) without an elevator stop or ramp and succeeds with either, and a step in a corridor blocks the wheelchair profile.
 
 ### Phase 3: API and snapshot
 

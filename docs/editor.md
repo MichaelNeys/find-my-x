@@ -4,9 +4,9 @@ A floor is drawn fully dynamically as **SVG** from the database. Svelte componen
 
 ## Storing shapes
 
-- **Outline and walls** as a list of vertices with a `bulge` value per segment: 0 is a straight wall, any other value an arc (as in DXF polylines). This maps directly onto the SVG path commands `L` (line) and `A` (arc). A round or slanted wing is not a special case.
+- **Outline and walls** as a list of vertices with a `bulge` value per segment: 0 is a straight wall, any other value an arc (as in DXF polylines); in the plan's y-up axes a positive `bulge` is a counter-clockwise arc, as in DXF. This maps directly onto the SVG path commands `L` (line) and `A` (arc). A round or slanted wing is not a special case.
 - **Input per wall, stored as coordinates.** The administrator draws "12 m, turn 90°, 8 m, arc with radius 3 m"; the editor converts that into absolute points. Storage does not depend on the input method.
-- **Racks** as centre (x, y), width, depth and rotation. In SVG: a `rect` with `transform="rotate(…)"`. Height is informational only.
+- **Racks** as centre (x, y), width, depth and rotation. `rotation_deg` is counter-clockwise in plan coordinates ([data model](data-model.md#design-rules)). In SVG: a `rect` with `transform="rotate(…)"`; inside the map's y flip, SVG's clockwise `rotate(…)` turns counter-clockwise on screen, so it takes `rotation_deg` unchanged. Height is informational only.
 - **Zones** (main aisle, stairwell) as polygons. They help with drawing and with proposing nodes automatically.
 - **The graph as a separate layer** that can be toggled: nodes as circles, edges as lines, inaccessible edges dashed.
 

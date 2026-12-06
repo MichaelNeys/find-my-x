@@ -22,3 +22,8 @@ Draw every floor dynamically as **SVG** with Svelte components, from the same JS
 - Every rack is a DOM element with its own click and drag behaviour, Tailwind classes and accessibility.
 - No extra drawing library needed.
 - For very large floor plans: render only what is in view, show a block of racks as one shape when zoomed out.
+
+## Amendments
+
+- 2026-12-06 (approved by Michael Neys, `/pre-pr` review of branch `feature/phase-2/directions` (#13)):
+  - **Axes:** the plan uses mathematical axes, y pointing up, and a positive angle (`rack.rotation_deg`, the sense of a positive `bulge`) is counter-clockwise, as in DXF ([data model](../data-model.md#design-rules)). SVG's y axis points down, so the map flips y once for the whole plan instead of mirroring it; inside that flip SVG's `rotate(…)` turns counter-clockwise on screen. Left and right in the [directions](../routing.md#from-node-sequence-to-directions) depend on this.

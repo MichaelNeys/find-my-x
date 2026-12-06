@@ -21,6 +21,7 @@ use crate::placement::Placement;
 use crate::qr_code::QrCode;
 use crate::rack::Rack;
 use crate::rack_access::RackAccess;
+use crate::rack_code;
 use crate::route_profile::RouteProfile;
 use crate::vertical_connector::VerticalConnector;
 use crate::wall::Wall;
@@ -251,8 +252,12 @@ impl Snapshot {
             .iter()
             .map(|aisle| ("aisle", &aisle.level, aisle.code.clone(), &aisle.code));
         let rack_codes = self.racks.iter().map(|rack| {
-            let folded = rack.code.to_ascii_lowercase();
-            ("rack", &rack.level, folded, &rack.code)
+            (
+                "rack",
+                &rack.level,
+                rack_code::folded_code(&rack.code),
+                &rack.code,
+            )
         });
         let mut seen = HashSet::new();
         for (kind, level, compared, code) in aisle_codes.chain(rack_codes) {

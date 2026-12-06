@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use super::{Snapshot, SnapshotError};
 use crate::edge::{Edge, EdgeKind};
 use crate::node::NodeKind;
+use crate::rack_code::is_code_whitespace;
 use crate::timestamp::Timestamp;
 use crate::vertical_connector::ConnectorKind;
 
@@ -64,6 +65,7 @@ impl Snapshot {
                 owner,
                 "a time window ends after it starts",
             )?;
+            rule(!rack.code.is_empty(), owner, "a rack code is not empty")?;
             rule(
                 !rack.code.chars().any(is_code_whitespace),
                 owner,
@@ -252,23 +254,6 @@ fn is_ordered(from: Option<Timestamp>, to: Option<Timestamp>) -> bool {
         (Some(from), Some(to)) => to > from,
         _ => true,
     }
-}
-
-/// Returns whether a character is whitespace that a rack code may not hold.
-///
-/// The set is the ASCII whitespace the schema's `CHECK` rejects: space, tab,
-/// line feed, carriage return, form feed and vertical tab.
-/// [`char::is_ascii_whitespace`] leaves out the vertical tab.
-///
-/// # Arguments
-///
-/// * `c` - The character.
-///
-/// # Returns
-///
-/// `true` when `c` is one of those characters.
-fn is_code_whitespace(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C' | '\x0B')
 }
 
 /// Turns a rule that does not hold into an error.

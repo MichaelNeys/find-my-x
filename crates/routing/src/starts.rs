@@ -4,6 +4,7 @@
 //! obstacles"). A pure function on the snapshot, because temporary racks
 //! change without a publish.
 
+use core_types::rack_code::codes_match;
 use core_types::{Key, Level, Node, Snapshot, Timestamp};
 
 use crate::window::is_active;
@@ -30,9 +31,9 @@ pub enum StartError {
 /// per free side. All ASCII whitespace is removed from `code`, around it and
 /// in between, and the rest is compared with the rack's code ASCII
 /// case-insensitively: only `a`-`z` and `A`-`Z` fold, as with SQLite
-/// `NOCASE`. So " k 01 " finds `K01`, but "É01" does not find "é01". This
-/// finds at most one rack, because a stored rack code contains no whitespace
-/// and is unique per level regardless of ASCII case.
+/// `NOCASE` ([`codes_match`]). So " k 01 " finds `K01`, but "É01" does not
+/// find "é01". This finds at most one rack, because a stored rack code
+/// contains no whitespace and is unique per level regardless of ASCII case.
 ///
 /// # Arguments
 ///
@@ -66,11 +67,10 @@ pub fn starts_for_rack(
     code: &str,
     at: Timestamp,
 ) -> Result<Vec<Key<Node>>, StartError> {
-    let typed: String = code.chars().filter(|&c| !is_code_whitespace(c)).collect();
     let rack = snapshot
         .racks
         .iter()
-        .find(|rack| rack.level == level && rack.code.eq_ignore_ascii_case(&typed))
+        .find(|rack| rack.level == level && codes_match(&rack.code, code))
         .filter(|rack| is_active(rack.valid_from, rack.valid_to, at))
         .ok_or_else(|| StartError::UnknownRack {
             level,
@@ -87,21 +87,4 @@ pub fn starts_for_rack(
         }
     }
     Ok(starts)
-}
-
-/// Returns whether a character is whitespace that a typed rack code drops.
-///
-/// The set is the ASCII whitespace the schema keeps out of stored rack
-/// codes: space, tab, line feed, carriage return, form feed and vertical
-/// tab. [`char::is_ascii_whitespace`] leaves out the vertical tab.
-///
-/// # Arguments
-///
-/// * `c` - The character.
-///
-/// # Returns
-///
-/// `true` when `c` is one of those characters.
-fn is_code_whitespace(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C' | '\x0B')
 }

@@ -25,7 +25,7 @@ Build the router on test data first, then the editor: that shows early whether t
 
 - [x] A\* with route profiles and multiple goals
 - [x] Closures and temporary placements
-- [ ] Directions
+- [x] Directions
 - [ ] Unit tests on the test building
 
 *Done when:* a wheelchair route to 3.5 fails without an elevator stop or ramp and succeeds with either, and a step in a corridor blocks the wheelchair profile.

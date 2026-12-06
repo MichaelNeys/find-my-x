@@ -2,7 +2,7 @@
 
 A\* works for this, across multiple floors too, as long as the heuristic never overestimates the true cost. With a few thousand nodes even Dijkstra finishes in under a millisecond; A\* is mostly a matter of tidiness, not necessity.
 
-The router lives in the `routing` crate and runs both on the server and in the browser (WebAssembly). It takes a graph, a profile, the closures and the moment `at` the route is walked, and returns a node sequence; temporary placements and racks decide the start and goal nodes. Directions come with #13; the [crate interface](#crate-interface) describes the current API.
+The router lives in the `routing` crate and runs both on the server and in the browser (WebAssembly). It takes a graph, a profile, the closures and the moment `at` the route is walked, and returns a node sequence, which `directions` turns into [direction steps](#from-node-sequence-to-directions); temporary placements and racks decide the start and goal nodes. The [crate interface](#crate-interface) describes the API.
 
 ## Start and destination
 
@@ -101,11 +101,30 @@ When none of them finds a path, the result is `Unreachable`.
 
 ## From node sequence to directions
 
-1. Merge straight segments into one step.
-2. Compute the turn angle at each node: left, right, straight on.
-3. Floor changes as their own step: *"Take the elevator to Floor 3"*.
-4. Landmarks from node labels and QR codes: *"You pass QR point K-2"*.
-5. Recompute from the new node on every scan or manual entry. It is cheap and catches wrong turns.
+`directions(snapshot, route, at)` turns a `Route` into a list of direction steps (`DirectionStep`): `Walk`, `Turn`, `ChangeLevel` and, always last, `Arrive`. The UI turns each step into a message (*"Turn left at QR point K-2"*); the steps hold data, not text.
+
+**Turn angle.** Coordinates use mathematical axes ([data model](data-model.md#design-rules)). The turn angle at a node is the signed angle from the incoming heading to the outgoing heading, in degrees in (−180, 180]: positive (counter-clockwise) is left, negative is right. The three thresholds are named constants in `routing`:
+
+| Absolute angle | Result |
+| --- | --- |
+| at most `STRAIGHT_MAX_DEG` (20) | straight on: no `Turn`, the walks on both sides merge into one `Walk` |
+| above `STRAIGHT_MAX_DEG`, at most `SLIGHT_MAX_DEG` (45) | `SlightLeft` / `SlightRight` |
+| above `SLIGHT_MAX_DEG`, below `SHARP_MIN_DEG` (135) | `Left` / `Right` |
+| at least `SHARP_MIN_DEG` | `SharpLeft` / `SharpRight` |
+
+`Turn.angle_deg` carries the signed angle, so the UI can draw it.
+
+**Walk.** The distance of a `Walk` is the sum of the planar (x, y) distances between the consecutive nodes of the merged segment, like `length_m`; `length_override_m` plays no part, and the planar length of a level-changing edge goes into no `Walk`. A zero-length segment (two nodes at the same x, y on one level) has no heading: it adds 0 m, counts as straight on, and the heading before it carries over to the next segment. A `Walk` of 0 m is never given, wherever it falls: between level changes, at the start before a level change, or before `Arrive`; any landmarks it would pass (only possible with three or more coincident nodes) are dropped with it. A route on one level whose only walking is 0 m gives just `[Arrive]`.
+
+**Level change.** Two consecutive route nodes on different levels are a level change, and the route edge between them a level-changing edge. A run of consecutive level changes (stairs passing a landing, an elevator passing stops) is one `ChangeLevel` step per edge kind: stairs directly followed by an elevator give two steps. Because a `Walk` of 0 m is never given, the level changes on both sides of one count as one run: stairs to a landing, a 0 m corridor to a coincident stop of another stairwell and stairs on give one *"Take the stairs to Floor 4"*; with different kinds they stay two `ChangeLevel` steps, now adjacent. A `Walk` longer than 0 m is always kept. Each goes to the level of the last node of its part, with that level's key, `ordinal` and `name` (*"Take the elevator to Floor 3"*). `connector` is the kind of the level-changing edge: `stairs`, `elevator` or `ramp`. Level-changing edges belong to the `ChangeLevel` step: no `Turn` is computed onto or off them, so headings do not carry across a level change and no `Turn` directly follows a `ChangeLevel`. A ramp within one level is just walking.
+
+**Landmarks.** A node is a landmark when it has a `label` or at least one QR code that points to it and is not retired at `at` (`retired_at` empty or after `at`); its `qr_codes` are those codes, in snapshot order. Landmarks strictly inside a `Walk` go in its `passes`, in walking order (*"You pass QR point K-2"*); the node of a `Turn` is its `at`, or none when that node is no landmark. The start node, the goal node and the nodes of a `ChangeLevel` are never listed as landmarks.
+
+**Arrive.** The last step lists every rack active at `at` (its [time window](#closures-and-temporary-obstacles), as in `starts_for_rack`) that has the goal node as an access point, with its code and the access point's `label` as `side`, in snapshot order; an empty list when there is none. A route of one node gives exactly `[Arrive]`.
+
+A route node, level or edge that the snapshot does not know, or a level-changing edge that is not `stairs`, `elevator` or `ramp`, gives a `DirectionsError`, never a panic; the error reports the first failing route node in walking order.
+
+**Recompute on every scan or manual entry.** The new start gives a new `find_route` call followed by `directions`; there is no separate API for it. It is cheap and catches wrong turns.
 
 ## Coarse navigation
 
@@ -162,9 +181,36 @@ pub fn starts_for_rack(snapshot: &Snapshot, level: Key<Level>, code: &str, at: T
 pub enum StartError {
     UnknownRack { level: Key<Level>, code: String },  // no rack with this code on the level, or a temporary rack outside its window
 }
+
+pub fn directions(snapshot: &Snapshot, route: &Route, at: Timestamp) -> Result<Vec<DirectionStep>, DirectionsError>;
+
+pub enum DirectionsError {
+    UnknownNode { node: Key<Node> },
+    UnknownLevel { node: Key<Node>, level: Key<Level> },
+    UnknownEdge { edge: Key<Edge> },       // a route edge not in the snapshot
+    NotVerticalEdge { edge: Key<Edge> },   // a level-changing edge that is not stairs, elevator or ramp
+}
+
+pub const STRAIGHT_MAX_DEG: f64 = 20.0;
+pub const SLIGHT_MAX_DEG: f64 = 45.0;
+pub const SHARP_MIN_DEG: f64 = 135.0;
+
+// In `core`:
+pub enum DirectionStep {  // serde: tagged by "kind", snake_case
+    Walk { distance_m: f64, passes: Vec<Landmark> },
+    Turn { direction: TurnDirection, angle_deg: f64, at: Option<Landmark> },
+    ChangeLevel { connector: ConnectorKind, level: Key<Level>, ordinal: Ordinal, level_name: String },
+    Arrive { racks: Vec<ArrivalRack> },
+}
+
+pub enum TurnDirection { SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight }
+
+pub struct Landmark { pub node: Key<Node>, pub label: Option<String>, pub qr_codes: Vec<String> }
+
+pub struct ArrivalRack { pub rack: Key<Rack>, pub code: String, pub side: Option<String> }  // side = rack_access.label
 ```
 
-A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. Directions come with issue #13.
+A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements and temporary racks change without a publish; an item without an active placement gives no goals. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. `directions` is a pure function on the `Snapshot` and a `Route`; it does not change `Route` or `find_route`. The step types live in `core`, not in `routing`, because they are data the server and the PWA exchange: `ts-rs` can generate their TypeScript types (phase 4) like the other `core` types.
 
 ## Testing
 
@@ -176,6 +222,7 @@ The router is built and tested first on a hand-made test building (phase 2). Min
 - an active closure reroutes the path; from `valid_to` on it no longer does;
 - a route that only exists through an active closure gives `Closed` with that closure;
 - a temporary `placement` replaces the permanent one while it is active;
+- directions on the test building: a route on one floor with a left and a right turn, a route with stairs, a route with the elevator (the wheelchair route over the lift) and the ramp to the mezzanine;
 - the heuristic never overestimates: a property test (`proptest`, a dev-dependency of `routing`) checks that the A\* cost equals the Dijkstra cost on generated graphs.
 
 A test of a single rule (a cost, a threshold, a skipped start node) builds a small graph in code. A building-wide case loads the test building or one of its [variants](development.md#test-data). The `proptest` regression files (`crates/routing/tests/*.proptest-regressions`) are committed, so a failing case found once is replayed on every run.

@@ -82,6 +82,8 @@ sequenceDiagram
     P->>W: route(starts, goals, profile, closures, at)
     alt Found
         W-->>P: route (node sequence)
+        P->>W: directions(snapshot, route, at)
+        W-->>P: steps
         P-->>B: route on the map, step by step
     else Blocked
         W-->>P: fallback route + blocking edges
@@ -95,7 +97,7 @@ sequenceDiagram
     end
 ```
 
-When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint) with exactly the same code; useful for tests and for clients without WebAssembly.
+When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint, phase 3) with exactly the same code, and returns the `directions` steps with it, so both clients get the same steps from the same code; useful for tests and for clients without WebAssembly.
 
 ### Publishing a floor plan
 

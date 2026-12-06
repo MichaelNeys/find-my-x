@@ -10,7 +10,7 @@ The system is deliberately generic: `rack`, `item` and `level` cover a warehouse
 
 ## Status
 
-**Phase 1: data model and test building.** The design and implementation plan lives in [`docs/`](docs/). Phase 0 is done: the Cargo workspace, the SvelteKit app, the Docker setup and CI (GitHub Actions) are in place. Implementation follows the [phases in the roadmap](docs/roadmap.md).
+**Phase 3: API and snapshot.** The design and implementation plan lives in [`docs/`](docs/). Phases 0 to 2 are done: the Cargo workspace, the SvelteKit app, the Docker setup and CI (GitHub Actions); the schema, the test building and the `seed` binary; and the router as a standalone library, tested on the test building. Implementation follows the [phases in the roadmap](docs/roadmap.md).
 
 ## What the system does (goal)
 

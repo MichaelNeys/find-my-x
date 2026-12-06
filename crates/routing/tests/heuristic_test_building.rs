@@ -40,40 +40,44 @@ fn same_cost(cost_s: f64, expected_s: f64) -> bool {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// Checks that on the test building the router's result and cost match
-    /// Dijkstra with the profile's exclusions (`Found`) or, when that finds
-    /// nothing, Dijkstra without them (`Blocked`, the fallback's cost).
+    /// Checks that on the test building, for every route profile of the
+    /// fixture, the router's result and cost match Dijkstra with the
+    /// profile's exclusions (`Found`) or, when that finds nothing, Dijkstra
+    /// without them (`Blocked`, the fallback's cost).
     #[test]
     fn find_route_cost_equals_dijkstra_cost_in_test_building(
-        profile in any::<Index>(),
         starts in prop::collection::vec(any::<Index>(), 1..=2),
         goals in prop::collection::vec(any::<Index>(), 1..=3),
     ) {
         let snapshot = test_building();
-        let profile = &snapshot.route_profiles[profile.index(snapshot.route_profiles.len())];
         let node_count = snapshot.nodes.len();
         let starts: Vec<usize> = starts.iter().map(|i| i.index(node_count)).collect();
         let goals: Vec<usize> = goals.iter().map(|i| i.index(node_count)).collect();
-        let normal_s = dijkstra_cost_s(&arcs(&snapshot, profile, true), &starts, &goals);
-        let fallback_s = dijkstra_cost_s(&arcs(&snapshot, profile, false), &starts, &goals);
         let key = |&i: &usize| snapshot.nodes[i].key.as_str();
         let start_keys: Vec<&str> = starts.iter().map(key).collect();
         let goal_keys: Vec<&str> = goals.iter().map(key).collect();
 
-        let result = route_in(&snapshot, &start_keys, &goal_keys, profile);
+        for profile in &snapshot.route_profiles {
+            let normal_s = dijkstra_cost_s(&arcs(&snapshot, profile, true), &starts, &goals);
+            let fallback_s = dijkstra_cost_s(&arcs(&snapshot, profile, false), &starts, &goals);
 
-        let agrees = match (&result, normal_s, fallback_s) {
-            (RouteResult::Found(route), Some(expected_s), _) => same_cost(route.cost_s, expected_s),
-            (RouteResult::Blocked { fallback, .. }, None, Some(expected_s)) => {
-                same_cost(fallback.cost_s, expected_s)
-            }
-            (RouteResult::Unreachable, None, None) => true,
-            _ => false,
-        };
-        prop_assert!(
-            agrees,
-            "{} got {result:?}, Dijkstra {normal_s:?} s, fallback {fallback_s:?} s",
-            profile.name
-        );
+            let result = route_in(&snapshot, &start_keys, &goal_keys, profile);
+
+            let agrees = match (&result, normal_s, fallback_s) {
+                (RouteResult::Found(route), Some(expected_s), _) => {
+                    same_cost(route.cost_s, expected_s)
+                }
+                (RouteResult::Blocked { fallback, .. }, None, Some(expected_s)) => {
+                    same_cost(fallback.cost_s, expected_s)
+                }
+                (RouteResult::Unreachable, None, None) => true,
+                _ => false,
+            };
+            prop_assert!(
+                agrees,
+                "{} got {result:?}, Dijkstra {normal_s:?} s, fallback {fallback_s:?} s",
+                profile.name
+            );
+        }
     }
 }

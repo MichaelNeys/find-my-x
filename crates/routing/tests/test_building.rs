@@ -5,7 +5,9 @@
 //! wheelchair profile, a parallel ramp lifts that), `docs/data-model.md`
 //! ("Vertical connections") and `docs/development.md` ("Test data": the ramp
 //! next to the step, the mezzanine without its ramp, the elevator stop on the
-//! mezzanine). The full suite on the test building is issue #14.
+//! mezzanine). Goals, closures and the heuristic on the test building are
+//! checked in `test_building_goals.rs`, `closures_test_building.rs` and
+//! `heuristic_test_building.rs`.
 
 #![allow(clippy::unwrap_used)]
 

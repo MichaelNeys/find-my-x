@@ -18,6 +18,7 @@ use proptest::sample::Index;
 
 use super::open_profile;
 
+// Only `heuristic.rs` uses the generator; the other test files include it too.
 #[allow(unused_imports)]
 pub use build::build_case;
 

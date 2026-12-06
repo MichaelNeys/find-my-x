@@ -10,6 +10,7 @@
 
 pub mod directions;
 pub mod generated;
+pub mod reference;
 mod search;
 
 use core_types::{

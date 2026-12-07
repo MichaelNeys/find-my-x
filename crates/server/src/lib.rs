@@ -13,5 +13,6 @@
 
 pub mod database;
 pub mod published;
+pub mod route;
 pub mod search;
 pub mod seed;

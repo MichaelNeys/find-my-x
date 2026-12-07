@@ -21,6 +21,9 @@ const JSON_CONTENT_TYPE: &str = "application/json";
 /// Prefix of a weak entity tag, which `If-None-Match` compares like a strong one.
 const WEAK_PREFIX: &str = "W/";
 
+/// The `If-None-Match` value that matches any entity tag.
+const ANY_ETAG: &str = "*";
+
 /// Returns the snapshot of a building, or `304` when the client has it.
 ///
 /// Route: `GET /api/buildings/{id}/snapshot`, with an optional
@@ -102,10 +105,11 @@ fn matches_etag(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(IF_NONE_MATCH)
         .iter()
+        // An unreadable value counts as no match; that only costs a full re-download.
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
         .map(str::trim)
-        .any(|tag| tag == "*" || tag.strip_prefix(WEAK_PREFIX).unwrap_or(tag) == etag)
+        .any(|tag| tag == ANY_ETAG || tag.strip_prefix(WEAK_PREFIX).unwrap_or(tag) == etag)
 }
 
 #[cfg(test)]

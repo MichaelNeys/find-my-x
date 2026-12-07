@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use sqlx::SqlitePool;
 
-use core_types::{Level, Ordinal};
+use core_types::{Level, Ordinal, Snapshot};
 
 use super::published_plan;
 
@@ -29,6 +29,23 @@ impl From<Level> for LevelSummary {
             ordinal: level.ordinal,
             name: level.name,
         }
+    }
+}
+
+impl LevelSummary {
+    /// Lists the levels of a plan for the level list.
+    ///
+    /// # Arguments
+    ///
+    /// * `plan` - The published plan of a building.
+    ///
+    /// # Returns
+    ///
+    /// The ordinal and name of each level, in ascending `ordinal`.
+    fn list(plan: Snapshot) -> Vec<Self> {
+        let mut levels = plan.levels;
+        levels.sort_by_key(|level| level.ordinal);
+        levels.into_iter().map(Self::from).collect()
     }
 }
 
@@ -75,16 +92,7 @@ pub async fn building(State(pool): State<SqlitePool>, Path(building_id): Path<i6
 pub async fn levels(State(pool): State<SqlitePool>, Path(building_id): Path<i64>) -> Response {
     published_plan(&pool, building_id)
         .await
-        .map(|plan| {
-            let mut levels = plan.levels;
-            levels.sort_by_key(|level| level.ordinal);
-            Json(
-                levels
-                    .into_iter()
-                    .map(LevelSummary::from)
-                    .collect::<Vec<_>>(),
-            )
-        })
+        .map(|plan| Json(LevelSummary::list(plan)))
         .into_response()
 }
 

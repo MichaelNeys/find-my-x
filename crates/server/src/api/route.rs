@@ -14,10 +14,10 @@ use sqlx::SqlitePool;
 
 use core_types::{Key, Ordinal, Timestamp};
 use server::published;
-use server::route::{RouteError, RouteResponse, Start, route_to_item};
+use server::route::{GraphCache, RouteError, RouteResponse, Start, route_to_item};
 
 use super::error::{ApiError, error_chain};
-use super::published_snapshot;
+use super::{AppState, published_snapshot};
 
 /// The query string of a route request, as sent.
 #[derive(Debug, Deserialize)]
@@ -115,7 +115,7 @@ impl From<RouteError> for ApiError {
 ///
 /// # Arguments
 ///
-/// * `pool` - The database.
+/// * `state` - The database and the graph cache.
 /// * `building_id` - The `{id}` of the path.
 /// * `query` - The query string, or why it cannot be read.
 ///
@@ -139,11 +139,13 @@ impl From<RouteError> for ApiError {
 /// * `500 Internal Server Error` when the database fails, without internal
 ///   details in the body.
 pub async fn route(
-    State(pool): State<SqlitePool>,
+    State(state): State<AppState>,
     Path(building_id): Path<i64>,
     query: Result<Query<RouteQuery>, QueryRejection>,
 ) -> Response {
-    find(&pool, building_id, query).await.into_response()
+    find(&state.pool, &state.graphs, building_id, query)
+        .await
+        .into_response()
 }
 
 /// Checks a route request and finds its route.
@@ -151,6 +153,7 @@ pub async fn route(
 /// # Arguments
 ///
 /// * `pool` - The database.
+/// * `graphs` - The graph cache.
 /// * `building_id` - The building of the request.
 /// * `query` - The query string, or why it cannot be read.
 ///
@@ -168,6 +171,7 @@ pub async fn route(
 /// * [`ApiError::Internal`] if the database fails or the snapshot is broken.
 async fn find(
     pool: &SqlitePool,
+    graphs: &GraphCache,
     building_id: i64,
     query: Result<Query<RouteQuery>, QueryRejection>,
 ) -> Result<Json<RouteResponse>, ApiError> {
@@ -179,14 +183,21 @@ async fn find(
         None => published::current_time(pool).await?,
     };
     let item = Key::new(parameters.item);
-    route_to_item(&snapshot, &parameters.start, &item, &parameters.profile, at)
-        .map(Json)
-        .map_err(|error| {
-            if let RouteError::UnknownQrCode(code) = &error {
-                tracing::warn!(building_id, code, "request for an unknown QR code");
-            }
-            ApiError::from(error)
-        })
+    route_to_item(
+        &snapshot,
+        graphs,
+        &parameters.start,
+        &item,
+        &parameters.profile,
+        at,
+    )
+    .map(Json)
+    .map_err(|error| {
+        if let RouteError::UnknownQrCode(code) = &error {
+            tracing::warn!(building_id, code, "request for an unknown QR code");
+        }
+        ApiError::from(error)
+    })
 }
 
 #[cfg(test)]

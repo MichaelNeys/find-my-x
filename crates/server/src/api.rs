@@ -12,14 +12,34 @@ mod snapshot;
 #[cfg(test)]
 mod test_support;
 
+use std::sync::Arc;
+
 use axum::Router;
+use axum::extract::FromRef;
 use axum::routing::get;
 use sqlx::SqlitePool;
 
 use core_types::Snapshot;
 use server::published;
+use server::route::GraphCache;
 
 use self::error::ApiError;
+
+/// What the handlers share: the database and the graph of each building.
+#[derive(Debug, Clone)]
+pub struct AppState {
+    /// The database.
+    pool: SqlitePool,
+    /// The graph of the latest published plan of each building.
+    graphs: Arc<GraphCache>,
+}
+
+impl FromRef<AppState> for SqlitePool {
+    /// Gives the handlers that only read the database the pool.
+    fn from_ref(state: &AppState) -> Self {
+        state.pool.clone()
+    }
+}
 
 /// Builds the router with every endpoint of the API.
 ///
@@ -29,7 +49,7 @@ use self::error::ApiError;
 ///
 /// # Returns
 ///
-/// The router, ready to be served.
+/// The router, ready to be served, with an empty graph cache.
 pub fn router(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/health", get(health::health))
@@ -38,7 +58,10 @@ pub fn router(pool: SqlitePool) -> Router {
         .route("/api/buildings/{id}/items", get(items::items))
         .route("/api/buildings/{id}/snapshot", get(snapshot::snapshot))
         .route("/api/buildings/{id}/route", get(route::route))
-        .with_state(pool)
+        .with_state(AppState {
+            pool,
+            graphs: Arc::default(),
+        })
 }
 
 /// Reads the latest published plan of a building for a request.

@@ -106,17 +106,29 @@ async fn read_route_profiles(
     .map_err(SeedError::Database)?;
     let profiles = rows
         .into_iter()
-        .map(|row| RouteProfile {
-            name: row.0,
-            allow_steps: row.1,
-            allow_stairs: row.2,
-            max_slope_pct: row.3,
-            min_width_m: row.4,
-            elevator_penalty_s: row.5,
-            door_penalty_s: row.6,
-            manual_door_penalty_s: row.7,
-            walking_speed_m_s: row.8,
-        })
+        .map(
+            |(
+                name,
+                allow_steps,
+                allow_stairs,
+                max_slope_pct,
+                min_width_m,
+                elevator_penalty_s,
+                door_penalty_s,
+                manual_door_penalty_s,
+                walking_speed_m_s,
+            )| RouteProfile {
+                name,
+                allow_steps,
+                allow_stairs,
+                max_slope_pct,
+                min_width_m,
+                elevator_penalty_s,
+                door_penalty_s,
+                manual_door_penalty_s,
+                walking_speed_m_s,
+            },
+        )
         .collect();
     Ok(profiles)
 }

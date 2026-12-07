@@ -54,6 +54,38 @@ One SvelteKit app with two parts:
 
 In the browser the router runs in a Web Worker, so the interface does not block.
 
+### API
+
+The visitor endpoints of `server` (phase 3). `{id}` is the database ID of the building. Every endpoint reads the latest published plan ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)); keys in requests and responses are database IDs as text ([snapshot format](#snapshot-format)).
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/buildings/{id}` | The snapshot's `Building`: `key`, `name`, `timezone`, `plan_version` |
+| `GET /api/buildings/{id}/levels` | `[{ordinal, name}]`, ascending `ordinal` |
+| `GET /api/buildings/{id}/items?q=<text>` | `[{item, racks}]`: the tenant's items whose title or `meta.author` contains `q`, ignoring case, each with the racks that hold it at the time of the request (`racks_for_item`) |
+| `GET /api/buildings/{id}/snapshot` | The snapshot JSON with an `ETag` (a hash of the body); `304` when `If-None-Match` matches |
+| `GET /api/buildings/{id}/route` | The route result, tagged by `kind` (below) |
+
+The route request takes its start as `qr=<code>` or as `level=<ordinal>&rack=<code>`, plus `item=<database ID>`, `profile=<name>` and an optional `at=<UTC time>` (default: now). The result follows `RouteResult` ([routing](routing.md#crate-interface)):
+
+| `kind` | Fields |
+| --- | --- |
+| `found` | `route` (`nodes`, `edges`, `cost_s`) and `directions` (the `DirectionStep`s) |
+| `blocked` | `fallback` (a route) and `blocking` (edge keys) |
+| `closed` | `closures` (closure keys) |
+| `unreachable` | none |
+
+This JSON form of the route result is provisional: which crate owns it is an [open question](roadmap.md#open-questions) for phase 4.
+
+**Errors.** An error has the body `{"error": "<message>"}`.
+
+| Status | When |
+| --- | --- |
+| `404` | Unknown or never-published building; unknown QR code (also logged at `warn`), level, rack, item or route profile |
+| `422` | Malformed request: the start is not exactly one of `qr` or `level` + `rack`, `level` is not a number, `item` or `profile` is missing, `at` is not a valid time, `q` is missing |
+| `400` | A non-numeric `{id}` (Axum's default response) |
+| `500` | Any other failure; the body has no internal details |
+
 ## Data flow
 
 ### Requesting a route

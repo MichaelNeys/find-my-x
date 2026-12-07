@@ -213,6 +213,8 @@ pub struct ArrivalRack { pub rack: Key<Rack>, pub code: String, pub side: Option
 
 A `Graph` is built once per published plan and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `racks_for_item`, `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements change without a publish and temporary racks become active and inactive without one; an item without an active placement gives no racks and no goals. `racks_for_item` is the only place that decides which racks hold an item at `at`: `goals_for_item` and the server's item search both call it, so the rule cannot drift. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. `directions` is a pure function on the `Snapshot` and a `Route`; it does not change `Route` or `find_route`. The step types live in `core`, not in `routing`, because they are data the server and the PWA exchange: `ts-rs` can generate their TypeScript types (phase 4) like the other `core` types.
 
+The server serves a `RouteResult` as JSON tagged by `kind` ([API](architecture.md#api)); which crate owns that JSON type is an [open question](roadmap.md#open-questions) for phase 4.
+
 ## Testing
 
 The router is built and tested first on a hand-made test building (phase 2). Minimum test cases:

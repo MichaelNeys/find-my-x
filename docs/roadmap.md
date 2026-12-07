@@ -32,10 +32,10 @@ Build the router on test data first, then the editor: that shows early whether t
 
 ### Phase 3: API and snapshot
 
-- [ ] Endpoints for building, levels, item search, route and versioned snapshot
-- [ ] Published plan as JSON in `plan_revision`, snapshot ETag over the whole body; `seed` publishes the fixture ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md))
+- [x] Endpoints for building, levels, item search, route and versioned snapshot
+- [x] Published plan as JSON in `plan_revision`, snapshot ETag over the whole body; `seed` publishes the fixture ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md))
 
-*Done when:* a QR URL + item ID, and a floor + rack code + item ID, both yield a complete route.
+*Done when:* a QR code + item ID, and a floor + rack code + item ID, both yield a complete route.
 
 ### Phase 4: Visitor app (PWA)
 
@@ -96,6 +96,7 @@ Build the router on test data first, then the editor: that shows early whether t
 - [ ] **Delta sync of the catalogue.** [Architecture](architecture.md#offline-operation) syncs a large catalogue with deltas via `updated_at`, but only `placement` has that column so far. Changes to `item` and deleted rows (including placements removed with their rack) never reach a client, and one-second resolution can miss changes in the same second. Options: `updated_at` on `item` too, a table of deleted rows (tombstones) or soft deletes, and `>=` with deduplication or a finer time. To decide in phase 4, before the PWA syncs.
 - [ ] **Reused database IDs in the published plan.** Keys in the published plan JSON are database IDs, and SQLite can reuse the ID of the highest deleted row, so a rack or node created in the draft could take the key of a published one that was deleted, and volatile rows would attach to the wrong object ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). Options: `AUTOINCREMENT` on the plan tables (a migration), or plan objects are never deleted while a published plan refers to them. To decide before the editor of phase 5 deletes plan rows.
 - [ ] **Draft deletes and volatile rows.** Deleting a rack, node or edge in the draft deletes its placements, retires its QR codes and drops it from its closures at once, while the published plan still has it ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). Options: the editor only marks the row as deleted and the publish removes it, the editor refuses the delete until the volatile rows are moved, or accept it with a warning. To decide before the draft/publish of phase 6.
+- [ ] **Owner of the JSON form of route and search results.** The JSON form of the route result (`RouteResponse` and `RouteJson`, tagged by `kind`) and of the item search result (`ItemRacks`) is defined only in `server` ([API](architecture.md#api)); the `wasm` crate must give the PWA the same shape. Options: move these types into `core` next to `DirectionStep` (with `ts-rs`), or derive `Serialize` on `routing::Route` and `RouteResult` (adds `serde` to `routing`, needs approval and an update to [ADR 0003](adr/0003-rust-backend-wasm-router.md)). To decide at the start of phase 4.
 
 ## Risks
 

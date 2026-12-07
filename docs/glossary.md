@@ -35,7 +35,7 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Graph | `Graph` | The router's in-memory walking graph of one building, built once from a snapshot; holds every edge, and profiles and closures filter edges per search |
 | Graph error | `GraphError` | Why a snapshot cannot become a graph: `UnknownNode`, `UnknownLevel` or `VerticalEdgeWithoutConnector` |
 | Route request | `RouteRequest` | One question to the router: start nodes, goal nodes, route profile, closures and the moment `at` (UTC) the route is walked |
-| Goal nodes | `RouteRequest.goals`, from `goals_for_item` | The `rack_access` nodes of the active racks where an item is at `at`; copies in several racks share one goal set |
+| Goal nodes | `RouteRequest.goals`, from `goals_for_item` | The `rack_access` nodes of the racks that hold an item at `at` (`racks_for_item`); copies in several racks share one goal set |
 | Start nodes | `RouteRequest.starts`, from `starts_for_rack` on manual entry | The QR node, or the access nodes of the rack whose floor and code the visitor typed |
 | Start error | `StartError` | Why a manual entry gives no start: `UnknownRack` when no active rack has that code on that floor |
 | Route | `Route` | A path the router found: `nodes` and `edges` in walking order, and its total cost `cost_s` in seconds |

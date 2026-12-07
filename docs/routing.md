@@ -9,7 +9,7 @@ The router lives in the `routing` crate and runs both on the server and in the b
 - **Start** = one of:
   - the node behind the scanned QR code;
   - **manual entry**: the visitor picks the floor and types the code of the rack they are standing at (e.g. "Floor 2, K01"), useful when the camera does not work or a QR code is missing or damaged. The start is then that rack's access node (`starts_for_rack`): racks always stand back to back (or against a wall), so an ordinary rack has exactly one access point, in the aisle its code refers to. A code that matches no rack on that floor, or a temporary rack outside its [time window](#closures-and-temporary-obstacles), is an error (`StartError::UnknownRack`), never a panic, so the visitor can be asked to check the code. The router removes all whitespace from the typed code (around it and in between) and compares it case-insensitively (ASCII whitespace and ASCII case only, like SQLite `COLLATE NOCASE`, so the database and the router agree), so " k 01 " finds `K01`; the PWA may still tidy the input, but the router does not depend on it. This is unambiguous because a stored rack code never contains whitespace and is unique per level regardless of case ([data model](data-model.md#constraints-in-the-schema)). A rack without access nodes gives an empty start list (`Ok`, not an error), so `find_route` returns `Unreachable`; [publish validation](#validation-on-publish) is meant to catch such a rack.
-- **Destination** = item → its active placements → racks → those racks' `rack_access` nodes (`goals_for_item`):
+- **Destination** = item → its active placements → racks (`racks_for_item`) → those racks' `rack_access` nodes (`goals_for_item`). `racks_for_item` holds the whole rule below, so the router and the server's item search share it:
   - A placement with a time window is temporary. While the item has an active temporary placement on an active rack, those temporary placements **replace** all its permanent placements. Otherwise (none active, or only on racks outside their window) the permanent placements apply.
   - A rack outside its own time window is never a goal, whatever its placements say.
   - If an item has copies in several racks, all their access points join one goal set.
@@ -174,7 +174,8 @@ pub enum RouteResult {
 
 pub fn find_route(graph: &Graph, request: &RouteRequest) -> RouteResult;
 
-pub fn goals_for_item(snapshot: &Snapshot, item: Key<Item>, at: Timestamp) -> Vec<Key<Node>>;
+pub fn racks_for_item(snapshot: &Snapshot, item: Key<Item>, at: Timestamp) -> Vec<&Rack>;  // each rack once, snapshot order
+pub fn goals_for_item(snapshot: &Snapshot, item: Key<Item>, at: Timestamp) -> Vec<Key<Node>>;  // rack_access nodes of racks_for_item
 pub fn starts_for_rack(snapshot: &Snapshot, level: Key<Level>, code: &str, at: Timestamp)
     -> Result<Vec<Key<Node>>, StartError>;
 
@@ -210,7 +211,7 @@ pub struct Landmark { pub node: Key<Node>, pub label: Option<String>, pub qr_cod
 pub struct ArrivalRack { pub rack: Key<Rack>, pub code: String, pub side: Option<String> }  // side = rack_access.label
 ```
 
-A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements change without a publish and temporary racks become active and inactive without one; an item without an active placement gives no goals. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. `directions` is a pure function on the `Snapshot` and a `Route`; it does not change `Route` or `find_route`. The step types live in `core`, not in `routing`, because they are data the server and the PWA exchange: `ts-rs` can generate their TypeScript types (phase 4) like the other `core` types.
+A `Graph` is built once per snapshot and holds every edge; profiles and closures filter edges at search time, so one graph serves every request and every moment. `racks_for_item`, `goals_for_item` and `starts_for_rack` are pure functions on the `Snapshot`, because placements change without a publish and temporary racks become active and inactive without one; an item without an active placement gives no racks and no goals. `racks_for_item` is the only place that decides which racks hold an item at `at`: `goals_for_item` and the server's item search both call it, so the rule cannot drift. `starts_for_rack` removes all ASCII whitespace from `code` and matches it ignoring ASCII case only (as `COLLATE NOCASE`) and gives `Ok` with an empty list for a rack without access nodes. `directions` is a pure function on the `Snapshot` and a `Route`; it does not change `Route` or `find_route`. The step types live in `core`, not in `routing`, because they are data the server and the PWA exchange: `ts-rs` can generate their TypeScript types (phase 4) like the other `core` types.
 
 ## Testing
 

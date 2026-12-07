@@ -6,19 +6,19 @@ Each changes something different at a different pace, so each is processed diffe
 
 | Change | Example | Affects the graph? | How processed |
 | --- | --- | --- | --- |
-| **Floor plan** | move a rack, add a floor, redraw an aisle | Yes | In a **draft** (`plan_revision` = draft); on **Publish**: validate, `plan_version + 1`, server reloads the graph into memory |
-| **Closure** | works in aisle L, exhibition in the hall | Only as a filter | Active immediately within its time window; no new version |
-| **Content** | book moved to another rack | No | Plain update on `placement`; synchronised via `updated_at` |
+| **Floor plan** | move a rack, add a floor, redraw an aisle | Yes | In a **draft** (`plan_revision` = draft); on **Publish**: validate, store the plan as JSON in the published `plan_revision`, `plan_version + 1`; the server builds the new graph from that JSON on the next route request |
+| **Closure** | works in aisle L, exhibition in the hall | Only as a filter | Active immediately within its time window; no new version, but a new snapshot ETag |
+| **Content** | book moved to another rack | No | Plain update on `placement`; a new snapshot ETag (small catalogue) or synchronised via `updated_at` (large catalogue) |
 
 ### Why a draft/publish step
 
-An administrator dragging a rack halfway must not send visitors into a broken graph. The draft also makes undo and a change log straightforward. See [ADR 0004](adr/0004-offline-snapshot.md).
+An administrator dragging a rack halfway must not send visitors into a broken graph. The draft also makes undo and a change log straightforward. The plan tables are the draft; visitors and the server router only see the plan stored as JSON in the latest published `plan_revision`. See [ADR 0004](adr/0004-offline-snapshot.md) and [ADR 0010](adr/0010-published-plan-and-snapshot-etag.md).
 
 ### Effect on clients
 
-- The app requests `GET /api/buildings/{id}/snapshot` with the last known version (ETag).
-- If there is a new version, it downloads graph + floor plan again.
-- Closures and moved items arrive as small deltas.
+- The app requests `GET /api/buildings/{id}/snapshot` with the ETag of its copy (`If-None-Match`).
+- The ETag is a hash of the whole snapshot, so a publish, a closure, a QR code or a moved item (small catalogue) all change it; then the app downloads the whole snapshot again, otherwise it gets `304`.
+- A large catalogue is synced separately; how its deltas work is still open ([roadmap](roadmap.md#open-questions)).
 - A route already on screen stays valid until the next scan.
 
 This meets the requirement that changes are processed automatically: every new route uses the latest published floor plan, the active closures and the current placement.

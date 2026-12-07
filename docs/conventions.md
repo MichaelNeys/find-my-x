@@ -312,7 +312,7 @@ Order inside an `impl` block: constructors (`new`, `with_*`, `from_*`), getters,
 - **TODOs** have a fixed form and, when there is one, a GitHub issue:
 
   ```rust
-  // TODO: reload the graph after a publish instead of on restart (#17).
+  // TODO: cache the snapshot body and ETag per building if measurements demand it (#42).
   ```
 
   Other allowed tags: `FIXME:` for known bugs, `NOTE:` for important context.

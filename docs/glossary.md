@@ -32,10 +32,10 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Walking speed | `route_profile.walking_speed_m_s` | A profile's speed in m/s; gives the walking time of every edge (doors too), the minimum cost of stairs and elevator rides, and the heuristic |
 | Elevator ride | `Ride` (internal to `routing`) | One trip in an elevator between two of its stops, possibly passing others; the router's graph has one per pair of stops, so the wait is paid once |
 | Door penalty | `route_profile.door_penalty_s`, `route_profile.manual_door_penalty_s` | Extra seconds a profile adds for passing an automatic or a manual door |
-| Graph | `Graph` | The router's in-memory walking graph of one building, built once from a snapshot; holds every edge, and profiles and closures filter edges per search |
+| Graph | `Graph` | The router's in-memory walking graph of one building, built once per published plan from its snapshot; holds every edge, and profiles and closures filter edges per search |
 | Graph error | `GraphError` | Why a snapshot cannot become a graph: `UnknownNode`, `UnknownLevel` or `VerticalEdgeWithoutConnector` |
 | Route request | `RouteRequest` | One question to the router: start nodes, goal nodes, route profile, closures and the moment `at` (UTC) the route is walked |
-| Goal nodes | `RouteRequest.goals`, from `goals_for_item` | The `rack_access` nodes of the active racks where an item is at `at`; copies in several racks share one goal set |
+| Goal nodes | `RouteRequest.goals`, from `goals_for_item` | The `rack_access` nodes of the racks that hold an item at `at` (`racks_for_item`); copies in several racks share one goal set |
 | Start nodes | `RouteRequest.starts`, from `starts_for_rack` on manual entry | The QR node, or the access nodes of the rack whose floor and code the visitor typed |
 | Start error | `StartError` | Why a manual entry gives no start: `UnknownRack` when no active rack has that code on that floor |
 | Route | `Route` | A path the router found: `nodes` and `edges` in walking order, and its total cost `cost_s` in seconds |
@@ -50,7 +50,7 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Closure | `closure` | Temporarily unusable edges or zones (works, exhibition) |
 | Closed edge | `closure_edge` | One edge that a closure blocks |
 | Retired QR code | `qr_code` with `retired_at` | A code that was unassigned or whose node was deleted; kept, and never changed again, so it is never reused |
-| Draft, plan version | `plan_revision`, `plan_version` | Unpublished change to the floor plan, and the number of the published version |
+| Draft, plan version | `plan_revision`, `plan_version` | Unpublished change to the floor plan (the plan tables are the draft), and the number of the published version, whose plan is stored as JSON in `plan_revision.plan` ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)) |
 | Snapshot | `Snapshot` | JSON of one building: floor plan, graph, catalogue and route profiles; the format of the API, the PWA and the fixtures |
 | Key | `Key<T>` | Opaque text that identifies an object within one snapshot; not a code people see (see [architecture](architecture.md#snapshot-format)) |
 | Fixture | `fixtures/*.json` | A hand-made test building in the snapshot format |

@@ -13,6 +13,7 @@ Each ADR records one decision: the context, the decision, the alternatives consi
 | [0007](0007-one-database-for-all-tenants.md) | One database for all tenants | Accepted |
 | [0008](0008-router-cost-model.md) | Router cost model: heuristic without height term, vertical cost per metre, wait once per ride, door penalties | Accepted |
 | [0009](0009-time-in-the-router.md) | Time in the router: half-open windows, closures per request, `Closed` result, temporary placements replace permanent ones | Accepted |
+| [0010](0010-published-plan-and-snapshot-etag.md) | Published plan as JSON in `plan_revision`, ETag over the whole snapshot | Accepted |
 
 ## Template
 

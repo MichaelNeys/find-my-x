@@ -24,7 +24,7 @@ flowchart LR
         DB[(SQLite<br/>one database, scoped per tenant)]
         API --> R
         API --> DB
-        R -. reloads on publish .-> DB
+        R -. builds from published plan .-> DB
     end
 
     QR[[QR code<br/>https://…/q/code]] --> V
@@ -54,6 +54,38 @@ One SvelteKit app with two parts:
 
 In the browser the router runs in a Web Worker, so the interface does not block.
 
+### API
+
+The visitor endpoints of `server` (phase 3). `{id}` is the database ID of the building. Every endpoint reads the latest published plan ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)); keys in requests and responses are database IDs as text ([snapshot format](#snapshot-format)).
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/buildings/{id}` | The snapshot's `Building`: `key`, `name`, `timezone`, `plan_version` |
+| `GET /api/buildings/{id}/levels` | `[{ordinal, name}]`, ascending `ordinal` |
+| `GET /api/buildings/{id}/items?q=<text>` | `[{item, racks}]`: the tenant's items whose title or `meta.author` contains `q`, ignoring case, each with the racks that hold it at the time of the request (`racks_for_item`) |
+| `GET /api/buildings/{id}/snapshot` | The snapshot JSON with an `ETag` (a hash of the body); `304` when `If-None-Match` matches |
+| `GET /api/buildings/{id}/route` | The route result, tagged by `kind` (below) |
+
+The route request takes its start as `qr=<code>` or as `level=<ordinal>&rack=<code>`, plus `item=<database ID>`, `profile=<name>` and an optional `at=<UTC time>` (default: now). The result follows `RouteResult` ([routing](routing.md#crate-interface)):
+
+| `kind` | Fields |
+| --- | --- |
+| `found` | `route` (`nodes`, `edges`, `cost_s`) and `directions` (the `DirectionStep`s) |
+| `blocked` | `fallback` (a route) and `blocking` (edge keys) |
+| `closed` | `closures` (closure keys) |
+| `unreachable` | none |
+
+This JSON form of the route result is provisional: which crate owns it is an [open question](roadmap.md#open-questions) for phase 4.
+
+**Errors.** An error has the body `{"error": "<message>"}`.
+
+| Status | When |
+| --- | --- |
+| `404` | Unknown or never-published building; unknown QR code (also logged at `warn`), level, rack, item or route profile |
+| `422` | Malformed request: the start is not exactly one of `qr` or `level` + `rack`, `level` is not a number, `item` or `profile` is missing, `at` is not a valid time, `q` is missing |
+| `400` | A non-numeric `{id}` (Axum's default response) |
+| `500` | Any other failure; the body has no internal details |
+
 ## Data flow
 
 ### Requesting a route
@@ -66,9 +98,9 @@ sequenceDiagram
     participant S as Server
 
     B->>P: scans QR (https://…/q/K-2)
-    P->>S: GET /api/buildings/{id}/snapshot (If-None-Match: version)
-    alt new version
-        S-->>P: 200 graph + floor plan (JSON)
+    P->>S: GET /api/buildings/{id}/snapshot (If-None-Match: ETag)
+    alt changed
+        S-->>P: 200 snapshot (JSON) + new ETag
     else unchanged or offline
         S-->>P: 304 / no response → local snapshot
     end
@@ -97,25 +129,25 @@ sequenceDiagram
     end
 ```
 
-When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint, phase 3) with exactly the same code, and returns the `directions` steps with it, so both clients get the same steps from the same code; useful for tests and for clients without WebAssembly.
+When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint, phase 3) with exactly the same code, and returns the `directions` steps with it, so both clients get the same steps from the same code; useful for tests and for clients without WebAssembly. The server keeps one `Graph` per building, built from the published plan on the first route request and rebuilt when the snapshot has a new `plan_version`; closures, placements and QR codes are read per request ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)).
 
 ### Publishing a floor plan
 
 1. The administrator works in a **draft** (`plan_revision.status = draft`).
 2. On **Publish**, the server validates per route profile that every rack is reachable.
-3. On success: `building.plan_version + 1`, the server reloads the graph into memory (milliseconds) and the new snapshot gets a new ETag.
+3. On success: the server stores the plan part of the snapshot as JSON in a new published `plan_revision` (`plan`), sets `building.plan_version + 1`, and the snapshot gets a new ETag. The server router builds the new graph from that JSON (milliseconds) on the next route request, because its cached graph has the old `plan_version`.
 4. Clients fetch the new snapshot on their next request.
 
-See [changes-and-scaling.md](changes-and-scaling.md) for the three kinds of change.
+The plan tables are the draft: the API and the server router only read the latest published `plan` ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). See [changes-and-scaling.md](changes-and-scaling.md) for the three kinds of change.
 
 ## Offline operation
 
-Offline operation does not depend on the server database. The PWA receives a **snapshot** per building (floor plan, graph, route profiles, closures, QR codes and, for a small catalogue, the items and placements, as JSON with a version number) and computes routes itself.
+Offline operation does not depend on the server database. The PWA receives a **snapshot** per building (floor plan, graph, route profiles, closures, QR codes and, for a small catalogue, the items and placements, as JSON with a version number) and computes routes itself. The server assembles it per request from the latest published plan and the current closures, QR codes, items and placements, leaving out rows that refer to plan objects the published plan does not have. Its ETag is a hash of the whole body, so a publish and a change to that content both change it ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)).
 
 | What | Browser storage | Synchronisation |
 | --- | --- | --- |
-| Graph + floor plan | IndexedDB | Fully re-downloaded on a new `plan_version` (ETag) |
-| Closures | IndexedDB | Small deltas, with a time window |
+| Graph + floor plan | IndexedDB | The whole snapshot is re-downloaded when its ETag changes |
+| Closures, QR codes | IndexedDB, inside the snapshot | Along with the snapshot |
 | Catalogue (small) | IndexedDB, inside the snapshot | Along with the snapshot |
 | Catalogue (large) | SQLite-WASM with FTS5 in OPFS (`opfs-sahpool`, no COOP/COEP headers needed) | Full download first, then deltas via `updated_at` |
 

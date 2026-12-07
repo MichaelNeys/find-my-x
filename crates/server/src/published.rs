@@ -196,6 +196,9 @@ async fn load_qr_codes(
 /// * [`LoadError::Database`] if the database fails.
 /// * [`LoadError::Snapshot`] if a `meta` is not a JSON object.
 async fn load_items(pool: &SqlitePool, building_id: i64) -> Result<Vec<Item>, LoadError> {
+    // shortcut: every item of the tenant is always in the snapshot, which
+    // grows with the catalogue; upgrade when the sync of a large catalogue
+    // exists (roadmap, open questions: "How big is the catalogue?").
     let rows: Vec<ItemRow> = sqlx::query_as(
         "SELECT item.id, item.type, item.title, item.external_id, item.meta FROM item \
          JOIN building ON building.tenant_id = item.tenant_id \

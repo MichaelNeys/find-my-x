@@ -6,7 +6,7 @@ Each changes something different at a different pace, so each is processed diffe
 
 | Change | Example | Affects the graph? | How processed |
 | --- | --- | --- | --- |
-| **Floor plan** | move a rack, add a floor, redraw an aisle | Yes | In a **draft** (`plan_revision` = draft); on **Publish**: validate, store the plan as JSON in the published `plan_revision`, `plan_version + 1`, server reloads the graph into memory from that JSON |
+| **Floor plan** | move a rack, add a floor, redraw an aisle | Yes | In a **draft** (`plan_revision` = draft); on **Publish**: validate, store the plan as JSON in the published `plan_revision`, `plan_version + 1`; the server builds the new graph from that JSON on the next route request |
 | **Closure** | works in aisle L, exhibition in the hall | Only as a filter | Active immediately within its time window; no new version, but a new snapshot ETag |
 | **Content** | book moved to another rack | No | Plain update on `placement`; a new snapshot ETag (small catalogue) or synchronised via `updated_at` (large catalogue) |
 

@@ -32,7 +32,7 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Walking speed | `route_profile.walking_speed_m_s` | A profile's speed in m/s; gives the walking time of every edge (doors too), the minimum cost of stairs and elevator rides, and the heuristic |
 | Elevator ride | `Ride` (internal to `routing`) | One trip in an elevator between two of its stops, possibly passing others; the router's graph has one per pair of stops, so the wait is paid once |
 | Door penalty | `route_profile.door_penalty_s`, `route_profile.manual_door_penalty_s` | Extra seconds a profile adds for passing an automatic or a manual door |
-| Graph | `Graph` | The router's in-memory walking graph of one building, built once from a snapshot; holds every edge, and profiles and closures filter edges per search |
+| Graph | `Graph` | The router's in-memory walking graph of one building, built once per published plan from its snapshot; holds every edge, and profiles and closures filter edges per search |
 | Graph error | `GraphError` | Why a snapshot cannot become a graph: `UnknownNode`, `UnknownLevel` or `VerticalEdgeWithoutConnector` |
 | Route request | `RouteRequest` | One question to the router: start nodes, goal nodes, route profile, closures and the moment `at` (UTC) the route is walked |
 | Goal nodes | `RouteRequest.goals`, from `goals_for_item` | The `rack_access` nodes of the racks that hold an item at `at` (`racks_for_item`); copies in several racks share one goal set |

@@ -24,7 +24,7 @@ flowchart LR
         DB[(SQLite<br/>one database, scoped per tenant)]
         API --> R
         API --> DB
-        R -. reloads on publish .-> DB
+        R -. builds from published plan .-> DB
     end
 
     QR[[QR code<br/>https://…/q/code]] --> V
@@ -97,13 +97,13 @@ sequenceDiagram
     end
 ```
 
-When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint, phase 3) with exactly the same code, and returns the `directions` steps with it, so both clients get the same steps from the same code; useful for tests and for clients without WebAssembly.
+When online, the server can also compute the route itself (`/api/buildings/{id}/route` endpoint, phase 3) with exactly the same code, and returns the `directions` steps with it, so both clients get the same steps from the same code; useful for tests and for clients without WebAssembly. The server keeps one `Graph` per building, built from the published plan on the first route request and rebuilt when the snapshot has a new `plan_version`; closures, placements and QR codes are read per request ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)).
 
 ### Publishing a floor plan
 
 1. The administrator works in a **draft** (`plan_revision.status = draft`).
 2. On **Publish**, the server validates per route profile that every rack is reachable.
-3. On success: the server stores the plan part of the snapshot as JSON in a new published `plan_revision` (`plan`), sets `building.plan_version + 1`, reloads the graph into memory from that JSON (milliseconds), and the snapshot gets a new ETag.
+3. On success: the server stores the plan part of the snapshot as JSON in a new published `plan_revision` (`plan`), sets `building.plan_version + 1`, and the snapshot gets a new ETag. The server router builds the new graph from that JSON (milliseconds) on the next route request, because its cached graph has the old `plan_version`.
 4. Clients fetch the new snapshot on their next request.
 
 The plan tables are the draft: the API and the server router only read the latest published `plan` ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). See [changes-and-scaling.md](changes-and-scaling.md) for the three kinds of change.

@@ -50,7 +50,7 @@ Terms as used in the documentation and the UI, and their name in the schema and 
 | Closure | `closure` | Temporarily unusable edges or zones (works, exhibition) |
 | Closed edge | `closure_edge` | One edge that a closure blocks |
 | Retired QR code | `qr_code` with `retired_at` | A code that was unassigned or whose node was deleted; kept, and never changed again, so it is never reused |
-| Draft, plan version | `plan_revision`, `plan_version` | Unpublished change to the floor plan, and the number of the published version |
+| Draft, plan version | `plan_revision`, `plan_version` | Unpublished change to the floor plan (the plan tables are the draft), and the number of the published version, whose plan is stored as JSON in `plan_revision.plan` ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)) |
 | Snapshot | `Snapshot` | JSON of one building: floor plan, graph, catalogue and route profiles; the format of the API, the PWA and the fixtures |
 | Key | `Key<T>` | Opaque text that identifies an object within one snapshot; not a code people see (see [architecture](architecture.md#snapshot-format)) |
 | Fixture | `fixtures/*.json` | A hand-made test building in the snapshot format |

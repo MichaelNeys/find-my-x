@@ -66,9 +66,9 @@ sequenceDiagram
     participant S as Server
 
     B->>P: scans QR (https://…/q/K-2)
-    P->>S: GET /api/buildings/{id}/snapshot (If-None-Match: version)
-    alt new version
-        S-->>P: 200 graph + floor plan (JSON)
+    P->>S: GET /api/buildings/{id}/snapshot (If-None-Match: ETag)
+    alt changed
+        S-->>P: 200 snapshot (JSON) + new ETag
     else unchanged or offline
         S-->>P: 304 / no response → local snapshot
     end
@@ -103,19 +103,19 @@ When online, the server can also compute the route itself (`/api/buildings/{id}/
 
 1. The administrator works in a **draft** (`plan_revision.status = draft`).
 2. On **Publish**, the server validates per route profile that every rack is reachable.
-3. On success: `building.plan_version + 1`, the server reloads the graph into memory (milliseconds) and the new snapshot gets a new ETag.
+3. On success: the server stores the plan part of the snapshot as JSON in a new published `plan_revision` (`plan`), sets `building.plan_version + 1`, reloads the graph into memory from that JSON (milliseconds), and the snapshot gets a new ETag.
 4. Clients fetch the new snapshot on their next request.
 
-See [changes-and-scaling.md](changes-and-scaling.md) for the three kinds of change.
+The plan tables are the draft: the API and the server router only read the latest published `plan` ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). See [changes-and-scaling.md](changes-and-scaling.md) for the three kinds of change.
 
 ## Offline operation
 
-Offline operation does not depend on the server database. The PWA receives a **snapshot** per building (floor plan, graph, route profiles, closures, QR codes and, for a small catalogue, the items and placements, as JSON with a version number) and computes routes itself.
+Offline operation does not depend on the server database. The PWA receives a **snapshot** per building (floor plan, graph, route profiles, closures, QR codes and, for a small catalogue, the items and placements, as JSON with a version number) and computes routes itself. The server assembles it per request from the latest published plan and the current closures, QR codes, items and placements, leaving out rows that refer to plan objects the published plan does not have. Its ETag is a hash of the whole body, so a publish and a change to that content both change it ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)).
 
 | What | Browser storage | Synchronisation |
 | --- | --- | --- |
-| Graph + floor plan | IndexedDB | Fully re-downloaded on a new `plan_version` (ETag) |
-| Closures | IndexedDB | Small deltas, with a time window |
+| Graph + floor plan | IndexedDB | The whole snapshot is re-downloaded when its ETag changes |
+| Closures, QR codes | IndexedDB, inside the snapshot | Along with the snapshot |
 | Catalogue (small) | IndexedDB, inside the snapshot | Along with the snapshot |
 | Catalogue (large) | SQLite-WASM with FTS5 in OPFS (`opfs-sahpool`, no COOP/COEP headers needed) | Full download first, then deltas via `updated_at` |
 

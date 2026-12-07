@@ -123,7 +123,7 @@ Notes on the query cache:
 2. It creates the fixture's route profiles for that tenant. A profile with the same name that the tenant already has is kept, not overwritten.
 3. It loads the building in **one transaction**. An invalid fixture or a row the schema refuses leaves no data behind, and the error names the bad object (for example `edge "stairs-2-3"`).
 
-It writes the walking length `length_m` of every edge ([data model](data-model.md#design-rules)). It writes no `plan_revision` row; the building keeps the fixture's `plan_version`.
+It writes the walking length `length_m` of every edge ([data model](data-model.md#design-rules)). It then publishes the building: a published `plan_revision` with the fixture's `plan_version` as its version (1 for the test building) and the plan as JSON, because the server only serves published plans ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)).
 
 **Running it twice refuses.** When the demo tenant already has a building with the fixture's name, `seed` stops with exit code 1 (`building "Test library" already exists in the demo tenant`) and changes nothing. To reload a fixture, start with an empty database:
 
@@ -163,7 +163,7 @@ Generated files go into `fixtures/generated/`, which is in `.gitignore`; only th
 
 SQLite is a single file in `data/`, so no database container is needed. Open it on the host with DB Browser for SQLite, a SQLite extension in VS Code, or `sqlite3`. A web viewer such as `sqlite-web` can be added later under a separate Compose profile (`docker compose --profile tools up`) if that turns out to be useful.
 
-**Careful with manual edits.** The server keeps the graph in memory and only reloads it on publish. After editing nodes or edges directly in the database, restart the backend; otherwise routes are still computed on the old graph. Items and placements are read per request and are not affected.
+**Careful with manual edits.** The plan tables are the draft: the server routes on the published plan JSON in `plan_revision`, so a manual edit of levels, racks, nodes or edges does not reach visitors, also not after a restart, until it is published. Until publishing arrives in phase 6, reload the fixture into an empty database instead. Closures, QR codes, items and placements are read per request and take effect at once.
 
 ## Production image
 

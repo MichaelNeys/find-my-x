@@ -33,6 +33,7 @@ Build the router on test data first, then the editor: that shows early whether t
 ### Phase 3: API and snapshot
 
 - [ ] Endpoints for building, levels, item search, route and versioned snapshot
+- [ ] Published plan as JSON in `plan_revision`, snapshot ETag over the whole body; `seed` publishes the fixture ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md))
 
 *Done when:* a QR URL + item ID, and a floor + rack code + item ID, both yield a complete route.
 
@@ -86,13 +87,15 @@ Build the router on test data first, then the editor: that shows early whether t
 | Admissible heuristic across floors? | No height term: $h(n) = \min_g d_{xy}(n, g) / v_{max}$, and stairs and elevators cost at least their walking time. `length_m` stays planar, also for cross-level ramps. See [routing](routing.md#heuristic-across-floors) and [ADR 0008](adr/0008-router-cost-model.md). |
 | Elevator, stairs and door costs? | Vertical cost from the height difference (`time_per_m_s`, replacing `level_time_s`); an elevator's wait and penalty paid once per ride; door penalties `door_penalty_s` and `manual_door_penalty_s` in `route_profile`. See [routing](routing.md#cost-function) and [ADR 0008](adr/0008-router-cost-model.md). |
 | Time in the router? | Half-open time windows; closures passed with each route request, not stored in the graph; a new result `Closed` when only a route through active closures exists; active temporary placements replace the permanent ones; a temporary table does not narrow edges in the router (the editor warns, phase 5). See [routing](routing.md#closures-and-temporary-obstacles) and [ADR 0009](adr/0009-time-in-the-router.md). |
+| Published version of a plan? | The published plan is stored as snapshot JSON in `plan_revision`; the plan tables are the draft. The snapshot ETag is a hash of the whole served body, so closures, QR codes and placements are never served stale. See [ADR 0010](adr/0010-published-plan-and-snapshot-etag.md). |
 
 ## Open questions
 
 - [ ] **Authentication.** Own user management with sessions, or an external identity provider? To decide before phase 7.
 - [ ] **Demo hosting.** Where does the demo run for the defence (own server, university infrastructure, cloud)?
 - [ ] **Delta sync of the catalogue.** [Architecture](architecture.md#offline-operation) syncs a large catalogue with deltas via `updated_at`, but only `placement` has that column so far. Changes to `item` and deleted rows (including placements removed with their rack) never reach a client, and one-second resolution can miss changes in the same second. Options: `updated_at` on `item` too, a table of deleted rows (tombstones) or soft deletes, and `>=` with deduplication or a finer time. To decide in phase 4, before the PWA syncs.
-- [ ] **Published version of a plan.** Geometry and graph live in one set of tables, and `plan_revision` only holds metadata, so an edit is visible to visitors at once, while [ADR 0004](adr/0004-offline-snapshot.md) says the server routes on the published version only. Options: store the published snapshot as JSON in `plan_revision`, or give the plan tables a revision key. The snapshot also carries placements, closures and QR codes, which change without a publish, so an ETag based on `plan_version` alone would serve them stale: decide whether the ETag covers that content too, or whether those parts only reach the client as deltas. Needs an ADR before phase 3 serves the snapshot.
+- [ ] **Reused database IDs in the published plan.** Keys in the published plan JSON are database IDs, and SQLite can reuse the ID of the highest deleted row, so a rack or node created in the draft could take the key of a published one that was deleted, and volatile rows would attach to the wrong object ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). Options: `AUTOINCREMENT` on the plan tables (a migration), or plan objects are never deleted while a published plan refers to them. To decide before the editor of phase 5 deletes plan rows.
+- [ ] **Draft deletes and volatile rows.** Deleting a rack, node or edge in the draft deletes its placements, retires its QR codes and drops it from its closures at once, while the published plan still has it ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)). Options: the editor only marks the row as deleted and the publish removes it, the editor refuses the delete until the volatile rows are moved, or accept it with a warning. To decide before the draft/publish of phase 6.
 
 ## Risks
 

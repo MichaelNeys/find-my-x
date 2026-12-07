@@ -17,6 +17,8 @@ Mobile reception is often poor inside large buildings. Visitors must still get a
 
 *Update (2026-11-30):* the snapshot also carries the route profiles, closures, QR codes and, for a small catalogue, the items and placements, so the PWA has everything for one building in one document. The format and its keys are described in [architecture: snapshot format](../architecture.md#snapshot-format).
 
+*Update (2026-12-07):* the published plan is stored as JSON in `plan_revision`, and the plan tables are the draft. Closures, QR codes and moved items still bypass the version, but reach the PWA inside the snapshot, whose ETag is a hash of the whole body, not as separate deltas. Delta sync of a large catalogue is still open. See [ADR 0010](0010-published-plan-and-snapshot-etag.md).
+
 ## Alternatives considered
 
 - **Always compute online:** simpler, but unusable without a connection.

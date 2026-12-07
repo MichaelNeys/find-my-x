@@ -92,7 +92,7 @@ The middle layer is also **coarse navigation**: without the graph you already kn
 | `route_profile` | id, tenant_id, name, allow_steps, allow_stairs, max_slope_pct?, min_width_m?, elevator_penalty_s, door_penalty_s, manual_door_penalty_s, walking_speed_m_s | Default, wheelchair, step-free; thresholds, penalties in seconds and walking speed per organisation; the three penalties default to 0 when missing (`NOT NULL DEFAULT 0` in the schema, a missing field in the snapshot JSON reads as 0) |
 | `closure` | id, level_id, polygon?, reason, valid_from, valid_to | Works, temporary exhibition |
 | `closure_edge` | closure_id, edge_id | The edges a closure blocks: listed by hand, or flagged from the closure's polygon when the closure is saved (phase 7) |
-| `plan_revision` | id, building_id, version, status (draft/published), author, published_at? | Version control of the floor plan |
+| `plan_revision` | id, building_id, version, status (draft/published), author, published_at?, plan? (JSON) | Version control of the floor plan; `plan` is the published plan part of the snapshot, which the API and the server router read; the plan tables are the draft ([ADR 0010](adr/0010-published-plan-and-snapshot-etag.md)) |
 
 ## Design rules
 
@@ -126,7 +126,7 @@ The schema itself rejects data that would make a route wrong, so neither the edi
 | An edge connects two different nodes | `from_node <> to_node` |
 | Only stairs and elevators have a walking length of their own | `length_override_m` only on `stairs` and `elevator` edges |
 | A connector's stops say which connector they belong to | `connector_id` is set exactly on `connector` nodes; they are deleted with their connector |
-| A published revision says when | `published_at` is set exactly when `status = published` |
+| A published revision says when, and what | `published_at` and `plan` are set exactly when `status = published`; `plan` is valid JSON |
 | A QR code is never reused | Unassigning a code or deleting its node retires it (`retired_at`); triggers refuse any change to a retired code and any delete of a code, except together with its building |
 | The timezone is an IANA name | Only the shape (`Area/City` or `UTC`) is checked in SQL; the server checks the name against the timezone database when a building is saved |
 | References point to existing rows | Foreign keys, enforced on every connection |

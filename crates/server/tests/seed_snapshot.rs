@@ -48,7 +48,7 @@ async fn seed_snapshot_stores_every_object() {
         ("route_profile", snapshot.route_profiles.len()),
         ("closure", snapshot.closures.len()),
         ("closure_edge", closure_edges),
-        ("plan_revision", 0),
+        ("plan_revision", 1),
     ];
     let expected: Vec<(&str, i64)> = expected
         .into_iter()
@@ -80,9 +80,9 @@ async fn seed_snapshot_returns_new_building() {
     );
 }
 
-/// Checks that the building keeps the fixture's plan version, without a plan revision.
+/// Checks that the building keeps the fixture's plan version, with one plan revision (ADR 0010).
 #[tokio::test]
-async fn seed_snapshot_keeps_plan_version_without_revision() {
+async fn seed_snapshot_keeps_plan_version_with_one_revision() {
     let pool = fresh_database().await;
     let snapshot = test_building();
 
@@ -94,7 +94,7 @@ async fn seed_snapshot_keeps_plan_version_without_revision() {
         .await
         .unwrap();
     let revisions = count(&pool, "plan_revision").await;
-    assert_eq!((plan_version, revisions), (1, 0));
+    assert_eq!((plan_version, revisions), (1, 1));
 }
 
 /// Checks that a database without tenants gets the demo tenant, which owns the building.

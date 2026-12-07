@@ -116,8 +116,12 @@ pub enum SeedError {
 ///     overwritten;
 ///   * the building and every object of the snapshot are stored, the building
 ///     and the items owned by the demo tenant;
-///   * the building keeps the `plan_version` of the snapshot, and no
-///     `plan_revision` row is written.
+///   * the building keeps the `plan_version` of the snapshot;
+///   * the building has one `plan_revision`: `status = published`, `version`
+///     the `plan_version` of the snapshot, `author` `seed`, and `plan` the
+///     plan part of the stored building as a [`Snapshot`] in JSON, with
+///     database IDs as keys and empty `qr_codes`, `items`, `placements` and
+///     `closures` (ADR 0010).
 /// * On error, the database is unchanged: not even the tenant is created.
 pub async fn seed_snapshot(pool: &SqlitePool, snapshot: &Snapshot) -> Result<i64, SeedError> {
     // Every row goes through this transaction; returning early drops it, which

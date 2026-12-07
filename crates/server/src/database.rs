@@ -1204,6 +1204,79 @@ mod tests {
         assert!(is_constraint_violation(&result));
     }
 
+    /// Adds a plan revision to building 1.
+    ///
+    /// # Arguments
+    ///
+    /// * `pool` - The database.
+    /// * `status` - `draft` or `published`; a published revision gets a
+    ///   `published_at`, a draft none.
+    /// * `plan` - The value of the `plan` column.
+    ///
+    /// # Returns
+    ///
+    /// The result of the insert.
+    async fn insert_plan_revision(
+        pool: &SqlitePool,
+        status: &str,
+        plan: Option<&str>,
+    ) -> Result<sqlx::sqlite::SqliteQueryResult, sqlx::Error> {
+        let published_at = (status == "published").then_some(START);
+        sqlx::query(
+            "INSERT INTO plan_revision (building_id, version, status, author, published_at, plan) \
+             VALUES (1, 1, ?, 'Michael', ?, ?)",
+        )
+        .bind(status)
+        .bind(published_at)
+        .bind(plan)
+        .execute(pool)
+        .await
+    }
+
+    /// Checks that a published revision with its plan as JSON is accepted (ADR 0010).
+    #[tokio::test]
+    async fn plan_revision_accepts_published_with_plan() {
+        let pool = memory_database().await;
+        insert_building(&pool, &[0.0]).await;
+
+        let result = insert_plan_revision(&pool, "published", Some("{}")).await;
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// Checks that a published revision must hold its plan (ADR 0010).
+    #[tokio::test]
+    async fn plan_revision_rejects_published_without_plan() {
+        let pool = memory_database().await;
+        insert_building(&pool, &[0.0]).await;
+
+        let result = insert_plan_revision(&pool, "published", None).await;
+
+        assert!(is_constraint_violation(&result));
+    }
+
+    /// Checks that a draft has no published plan: the plan tables are the draft (ADR 0010).
+    #[tokio::test]
+    async fn plan_revision_rejects_draft_with_plan() {
+        let pool = memory_database().await;
+        insert_building(&pool, &[0.0]).await;
+
+        let result = insert_plan_revision(&pool, "draft", Some("{}")).await;
+
+        assert!(is_constraint_violation(&result));
+    }
+
+    /// Checks that a plan that is not valid JSON is rejected.
+    #[tokio::test]
+    async fn plan_revision_rejects_plan_that_is_not_json() {
+        let pool = memory_database().await;
+        insert_building(&pool, &[0.0]).await;
+
+        let result = insert_plan_revision(&pool, "published", Some("{not json")).await;
+
+        assert!(is_constraint_violation(&result));
+    }
+
     /// Checks that a time without the UTC `Z` suffix is rejected.
     #[tokio::test]
     async fn closure_rejects_time_without_utc_suffix() {

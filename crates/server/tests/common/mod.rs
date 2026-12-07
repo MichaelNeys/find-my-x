@@ -14,7 +14,8 @@ pub const TEST_BUILDING: &str = include_str!("../../../../fixtures/test-building
 
 /// Every table of the schema that holds data, in the order of the migration.
 ///
-/// `plan_revision` is included because `seed` must leave it empty.
+/// `plan_revision` is included because `seed` writes exactly one published
+/// revision (ADR 0010).
 pub const DATA_TABLES: [&str; 18] = [
     "tenant",
     "building",

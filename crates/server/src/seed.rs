@@ -9,6 +9,7 @@ mod floor_plan;
 mod graph;
 mod ids;
 mod organisation;
+mod publish;
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};
@@ -95,7 +96,10 @@ pub enum SeedError {
 /// * [`SeedError::Unresolved`] if a key of the snapshot does not resolve or
 ///   two objects of one kind share a key, naming the object.
 /// * [`SeedError::Rejected`] if the schema refuses an object of the snapshot,
-///   naming that object.
+///   naming that object; also for the published revision, naming the
+///   building, such as for a `plan_version` of 0.
+/// * [`SeedError::Snapshot`] if the published plan breaks a rule of
+///   [`Snapshot::validate`].
 /// * [`SeedError::Database`] if the database fails for another reason.
 ///
 /// # Preconditions
@@ -103,7 +107,8 @@ pub enum SeedError {
 /// * `pool` points to a database with every migration applied
 ///   ([`crate::database::connect`]).
 /// * `snapshot` does not have to be checked: this function does not call
-///   [`Snapshot::validate`], so the schema is the last line of defence. A key
+///   [`Snapshot::validate`] on it, so the schema is the last line of defence;
+///   only the published plan built from the stored rows is validated. A key
 ///   that does not resolve is reported as [`SeedError::Unresolved`].
 ///
 /// # Postconditions
@@ -136,6 +141,8 @@ pub async fn seed_snapshot(pool: &SqlitePool, snapshot: &Snapshot) -> Result<i64
     graph::insert_graph(&mut transaction, building_id, snapshot, &mut ids).await?;
     content::insert_content(&mut transaction, tenant_id, building_id, snapshot, &mut ids).await?;
     organisation::insert_route_profiles(&mut transaction, tenant_id, &snapshot.route_profiles)
+        .await?;
+    publish::insert_published_plan(&mut transaction, tenant_id, building_id, snapshot, &ids)
         .await?;
 
     transaction.commit().await.map_err(SeedError::Database)?;

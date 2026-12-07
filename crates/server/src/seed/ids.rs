@@ -127,4 +127,29 @@ impl<'a, T> IdMap<'a, T> {
                 reason: format!("refers to unknown {} {key:?}", self.kind),
             })
     }
+
+    /// Returns the key a stored object has in the published plan.
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - The key of the object in the snapshot that was seeded.
+    /// * `owner` - Describes the object that holds the reference; only called
+    ///   on error.
+    ///
+    /// # Returns
+    ///
+    /// The database ID of its row as text (`docs/architecture.md`, "Snapshot
+    /// format").
+    ///
+    /// # Errors
+    ///
+    /// * [`SeedError::Unresolved`] naming the owner if no row was stored for
+    ///   `key`.
+    pub(super) fn to_key(
+        &self,
+        key: &Key<T>,
+        owner: impl FnOnce() -> String,
+    ) -> Result<Key<T>, SeedError> {
+        self.resolve(key, owner).map(|id| Key::new(id.to_string()))
+    }
 }

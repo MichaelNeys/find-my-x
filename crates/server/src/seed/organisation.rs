@@ -122,7 +122,8 @@ pub(super) async fn insert_route_profiles(
 /// # Postconditions
 ///
 /// * The new building has the name, timezone and `plan_version` of
-///   `building`; no `plan_revision` row is written.
+///   `building`; its published `plan_revision` is written later, by
+///   [`super::publish::insert_published_plan`].
 pub(super) async fn insert_building(
     connection: &mut SqliteConnection,
     tenant_id: i64,

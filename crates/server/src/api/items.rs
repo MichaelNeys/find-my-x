@@ -5,11 +5,33 @@
 //! placements while it and its rack are active (ADR 0009). Placements on
 //! racks the published plan does not have are left out (ADR 0010).
 
-use axum::response::Response;
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use sqlx::SqlitePool;
+
+use server::{published, search};
+
+use super::error::ApiError;
+use super::published_snapshot;
+
+/// The query string of the item search.
+#[derive(Debug, Deserialize)]
+pub struct ItemsQuery {
+    /// What the visitor typed; required.
+    q: Option<String>,
+}
 
 /// Searches the items of a building by title and author.
 ///
 /// Route: `GET /api/buildings/{id}/items?q=<text>`.
+///
+/// # Arguments
+///
+/// * `pool` - The database.
+/// * `building_id` - The `{id}` of the path.
+/// * `query` - The query string, with `q`.
 ///
 /// # Returns
 ///
@@ -19,10 +41,23 @@ use axum::response::Response;
 ///   published plan that hold the item at the time of the request, each as
 ///   in the snapshot (with its `code`). An empty array when nothing matches.
 /// * `404 Not Found` when the building does not exist or was never published.
+/// * `422 Unprocessable Entity` when `q` is missing.
 /// * `500 Internal Server Error` when the database fails, without internal
 ///   details in the body.
-pub async fn items() -> Response {
-    todo!("implemented by the implementer agent")
+pub async fn items(
+    State(pool): State<SqlitePool>,
+    Path(building_id): Path<i64>,
+    Query(query): Query<ItemsQuery>,
+) -> Response {
+    let result = async {
+        let snapshot = published_snapshot(&pool, building_id).await?;
+        let text = query
+            .q
+            .ok_or_else(|| ApiError::InvalidRequest("missing q".to_owned()))?;
+        let at = published::current_time(&pool).await?;
+        Ok::<_, ApiError>(Json(search::search_items(&snapshot, &text, at)))
+    };
+    result.await.into_response()
 }
 
 #[cfg(test)]

@@ -3,11 +3,43 @@
 //! Both read the latest published plan of the building, never the plan
 //! tables (ADR 0010).
 
-use axum::response::Response;
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+use sqlx::SqlitePool;
+
+use core_types::{Level, Ordinal};
+
+use super::published_plan;
+
+/// A level as the level list shows it.
+#[derive(Debug, Serialize)]
+pub struct LevelSummary {
+    /// Sort key of the level, `3.5` for a mezzanine.
+    ordinal: Ordinal,
+    /// Name the visitor sees.
+    name: String,
+}
+
+impl From<Level> for LevelSummary {
+    /// Keeps the ordinal and name of a level.
+    fn from(level: Level) -> Self {
+        Self {
+            ordinal: level.ordinal,
+            name: level.name,
+        }
+    }
+}
 
 /// Returns a building as its latest published plan describes it.
 ///
 /// Route: `GET /api/buildings/{id}`.
+///
+/// # Arguments
+///
+/// * `pool` - The database.
+/// * `building_id` - The `{id}` of the path.
 ///
 /// # Returns
 ///
@@ -17,13 +49,21 @@ use axum::response::Response;
 /// * `404 Not Found` when the building does not exist or was never published.
 /// * `500 Internal Server Error` when the database fails, without internal
 ///   details in the body.
-pub async fn building() -> Response {
-    todo!("implemented by the implementer agent")
+pub async fn building(State(pool): State<SqlitePool>, Path(building_id): Path<i64>) -> Response {
+    published_plan(&pool, building_id)
+        .await
+        .map(|plan| Json(plan.building))
+        .into_response()
 }
 
 /// Returns the levels of a building as its latest published plan has them.
 ///
 /// Route: `GET /api/buildings/{id}/levels`.
+///
+/// # Arguments
+///
+/// * `pool` - The database.
+/// * `building_id` - The `{id}` of the path.
 ///
 /// # Returns
 ///
@@ -32,8 +72,20 @@ pub async fn building() -> Response {
 /// * `404 Not Found` when the building does not exist or was never published.
 /// * `500 Internal Server Error` when the database fails, without internal
 ///   details in the body.
-pub async fn levels() -> Response {
-    todo!("implemented by the implementer agent")
+pub async fn levels(State(pool): State<SqlitePool>, Path(building_id): Path<i64>) -> Response {
+    published_plan(&pool, building_id)
+        .await
+        .map(|plan| {
+            let mut levels = plan.levels;
+            levels.sort_by_key(|level| level.ordinal);
+            Json(
+                levels
+                    .into_iter()
+                    .map(LevelSummary::from)
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .into_response()
 }
 
 #[cfg(test)]

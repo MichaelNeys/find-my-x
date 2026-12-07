@@ -1,4 +1,5 @@
-//! Library of the server: the database and loading fixtures into it.
+//! Library of the server: the database, loading fixtures into it and reading
+//! what visitors see of a building.
 //!
 //! The binaries `server` and `seed` and the integration tests in
 //! `crates/server/tests/` share these modules.
@@ -11,4 +12,6 @@
 #![deny(unsafe_code)]
 
 pub mod database;
+pub mod published;
+pub mod search;
 pub mod seed;

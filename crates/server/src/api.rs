@@ -4,6 +4,7 @@
 //! endpoints serve the latest published plan of a building (ADR 0010).
 
 mod buildings;
+mod error;
 mod health;
 mod items;
 mod route;
@@ -14,6 +15,11 @@ mod test_support;
 use axum::Router;
 use axum::routing::get;
 use sqlx::SqlitePool;
+
+use core_types::Snapshot;
+use server::published;
+
+use self::error::ApiError;
 
 /// Builds the router with every endpoint of the API.
 ///
@@ -33,6 +39,50 @@ pub fn router(pool: SqlitePool) -> Router {
         .route("/api/buildings/{id}/snapshot", get(snapshot::snapshot))
         .route("/api/buildings/{id}/route", get(route::route))
         .with_state(pool)
+}
+
+/// Reads the latest published plan of a building for a request.
+///
+/// # Arguments
+///
+/// * `pool` - The database.
+/// * `building_id` - The building of the request.
+///
+/// # Returns
+///
+/// The plan, as [`published::load_plan`] reads it.
+///
+/// # Errors
+///
+/// * [`ApiError::NotFound`] if the building does not exist or was never
+///   published.
+/// * [`ApiError::Internal`] if the plan cannot be read.
+async fn published_plan(pool: &SqlitePool, building_id: i64) -> Result<Snapshot, ApiError> {
+    published::load_plan(pool, building_id)
+        .await?
+        .ok_or_else(|| ApiError::unknown_building(building_id))
+}
+
+/// Assembles the snapshot visitors get of a building, for a request.
+///
+/// # Arguments
+///
+/// * `pool` - The database.
+/// * `building_id` - The building of the request.
+///
+/// # Returns
+///
+/// The snapshot, as [`published::load_snapshot`] assembles it.
+///
+/// # Errors
+///
+/// * [`ApiError::NotFound`] if the building does not exist or was never
+///   published.
+/// * [`ApiError::Internal`] if the snapshot cannot be read.
+async fn published_snapshot(pool: &SqlitePool, building_id: i64) -> Result<Snapshot, ApiError> {
+    published::load_snapshot(pool, building_id)
+        .await?
+        .ok_or_else(|| ApiError::unknown_building(building_id))
 }
 
 #[cfg(test)]

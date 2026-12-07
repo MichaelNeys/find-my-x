@@ -4,12 +4,33 @@
 //! the current closures, QR codes, items and placements; its `ETag` is a hash
 //! of the whole body (ADR 0010, `docs/architecture.md`, "Offline operation").
 
-use axum::response::Response;
+use std::hash::{DefaultHasher, Hasher};
+
+use axum::extract::{Path, State};
+use axum::http::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use sqlx::SqlitePool;
+
+use super::error::{ApiError, error_chain};
+use super::published_snapshot;
+
+/// Media type of the snapshot body.
+const JSON_CONTENT_TYPE: &str = "application/json";
+
+/// Prefix of a weak entity tag, which `If-None-Match` compares like a strong one.
+const WEAK_PREFIX: &str = "W/";
 
 /// Returns the snapshot of a building, or `304` when the client has it.
 ///
 /// Route: `GET /api/buildings/{id}/snapshot`, with an optional
 /// `If-None-Match` header.
+///
+/// # Arguments
+///
+/// * `pool` - The database.
+/// * `building_id` - The `{id}` of the path.
+/// * `headers` - The request headers, with `If-None-Match` if any.
 ///
 /// # Returns
 ///
@@ -25,8 +46,66 @@ use axum::response::Response;
 /// * `404 Not Found` when the building does not exist or was never published.
 /// * `500 Internal Server Error` when the database fails, without internal
 ///   details in the body.
-pub async fn snapshot() -> Response {
-    todo!("implemented by the implementer agent")
+pub async fn snapshot(
+    State(pool): State<SqlitePool>,
+    Path(building_id): Path<i64>,
+    headers: HeaderMap,
+) -> Response {
+    let snapshot = match published_snapshot(&pool, building_id).await {
+        Ok(snapshot) => snapshot,
+        Err(error) => return error.into_response(),
+    };
+    let body = match serde_json::to_vec(&snapshot) {
+        Ok(body) => body,
+        Err(error) => return ApiError::Internal(error_chain(&error)).into_response(),
+    };
+    let etag = etag_of(&body);
+    if matches_etag(&headers, &etag) {
+        return (StatusCode::NOT_MODIFIED, [(ETAG, etag)]).into_response();
+    }
+    (
+        [(CONTENT_TYPE, JSON_CONTENT_TYPE.to_owned()), (ETAG, etag)],
+        body,
+    )
+        .into_response()
+}
+
+/// Returns the entity tag of a snapshot body.
+///
+/// # Arguments
+///
+/// * `body` - The exact bytes that are sent, uncompressed.
+///
+/// # Returns
+///
+/// A strong entity tag: a hash of `body` in hexadecimal, in double quotes.
+fn etag_of(body: &[u8]) -> String {
+    // shortcut: `DefaultHasher` is stable within one Rust version but may
+    // change with a new one, which costs every client one re-download; use a
+    // stable hash such as SHA-256 if that ever matters (needs a dependency).
+    let mut hasher = DefaultHasher::new();
+    hasher.write(body);
+    format!("\"{:016x}\"", hasher.finish())
+}
+
+/// Returns whether the `If-None-Match` header of a request matches an entity tag.
+///
+/// # Arguments
+///
+/// * `headers` - The request headers.
+/// * `etag` - The entity tag of the current snapshot.
+///
+/// # Returns
+///
+/// `true` when `If-None-Match` is `*` or lists `etag`, also as a weak tag.
+fn matches_etag(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get_all(IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .any(|tag| tag == "*" || tag.strip_prefix(WEAK_PREFIX).unwrap_or(tag) == etag)
 }
 
 #[cfg(test)]

@@ -411,6 +411,7 @@ dependencies = [
  "anyhow",
  "axum",
  "fmx-core",
+ "fmx-routing",
  "serde",
  "serde_json",
  "sqlx",
